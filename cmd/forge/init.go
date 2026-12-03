@@ -461,6 +461,7 @@ func runToolchain(module string, dropped map[string]bool) error {
 		{bin("goimports"), "-w", "cmd", "internal"},
 		{"go", "mod", "tidy"},
 		{"go", "-C", "tools", "mod", "tidy"},
+		{"go", "-C", "tools/lint", "mod", "tidy"},
 	}
 	if !dropped["sqlc"] {
 		steps = append(steps, []string{bin("sqlc"), "generate"})

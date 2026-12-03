@@ -32,10 +32,11 @@ func TestRewriteVersionedModulePreservesLibraryVersions(t *testing.T) {
 	dir := fixtureRepository(t)
 	t.Chdir(dir)
 	files := map[string]string{
-		"README.md":        "# Go API scaffold for parallel agents\n\nLibrary v2 stays v2.\n",
-		"tools/go.mod":     "module " + scaffoldToolsModule + "\n",
-		"main.go":          "package main\nimport _ \"" + moduleName + "/migrations\"\nimport _ \"example.com/library/v2\"\n",
-		".goreleaser.yaml": "project_name: gophling\nbuilds:\n  - ldflags: -X " + moduleName + "/internal/config.version=example\n",
+		"README.md":         "# Go API scaffold for parallel agents\n\nLibrary v2 stays v2.\n",
+		"tools/go.mod":      "module " + scaffoldToolsModule + "\n",
+		"tools/lint/go.mod": "module " + scaffoldToolsModule + "/lint\n",
+		"main.go":           "package main\nimport _ \"" + moduleName + "/migrations\"\nimport _ \"example.com/library/v2\"\n",
+		".goreleaser.yaml":  "project_name: gophling\nbuilds:\n  - ldflags: -X " + moduleName + "/internal/config.version=example\n",
 	}
 	for name, content := range files {
 		if err := os.MkdirAll(filepath.Dir(name), 0o750); err != nil {
@@ -50,11 +51,12 @@ func TestRewriteVersionedModulePreservesLibraryVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, wanted := range map[string][]string{
-		"README.md":        {"# api\n", "Library v2 stays v2."},
-		"go.mod":           {"module example.com/team/api/v2\n"},
-		"tools/go.mod":     {"module example.com/team/api/tools\n"},
-		"main.go":          {"example.com/team/api/v2/migrations", "example.com/library/v2"},
-		".goreleaser.yaml": {"project_name: \"api\"", "example.com/team/api/v2/internal/config.version"},
+		"README.md":         {"# api\n", "Library v2 stays v2."},
+		"go.mod":            {"module example.com/team/api/v2\n"},
+		"tools/go.mod":      {"module example.com/team/api/tools\n"},
+		"tools/lint/go.mod": {"module example.com/team/api/tools/lint\n"},
+		"main.go":           {"example.com/team/api/v2/migrations", "example.com/library/v2"},
+		".goreleaser.yaml":  {"project_name: \"api\"", "example.com/team/api/v2/internal/config.version"},
 	} {
 		data, err := os.ReadFile(name)
 		if err != nil {

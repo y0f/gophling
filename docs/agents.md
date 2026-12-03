@@ -36,7 +36,8 @@ go run ./cmd/dev doctor
 go run ./cmd/dev check
 ```
 
-Bootstrap builds the tools pinned in `tools/go.mod` into `bin` with Go 1.27.4,
+Bootstrap builds the tools pinned in `tools/go.mod` and the linter pinned in
+`tools/lint/go.mod` into `bin` with Go 1.27.4,
 downloading that toolchain if needed. The first run needs network access.
 Start your coding agent in the repository root and ask it to summarize the
 instructions to confirm they loaded. For humans, `./bin/task` (Windows:
@@ -57,7 +58,8 @@ CI; keep the tests intact.
 ## Hosted environments
 
 Run `go run ./cmd/dev bootstrap`, `go mod download`, and
-`go -C tools mod download` during environment setup. Cache Go's module and
+`go -C tools mod download` and `go -C tools/lint mod download` during
+environment setup. Cache Go's module and
 build directories. Run the fast check before assigning a feature.
 
 Without Docker, set `FORGE_TEST_DATABASE_URL` to a dedicated Postgres test

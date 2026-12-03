@@ -23,6 +23,12 @@ import (
 
 var toolNames = []string{"air", "task", "golangci-lint", "oapi-codegen", "sqlc", "goimports", "govulncheck"}
 
+// toolModules are built separately so one tool's dependency upgrade cannot
+// break another tool's build. golangci-lint has its own module because it pins
+// hundreds of analyzers to exact versions; sharing a module let an unrelated
+// tool's upgrade (hugo, through air) move one of them and break the linter.
+var toolModules = []string{"tools", "tools/lint"}
+
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "dev:", err)
@@ -210,8 +216,15 @@ func bootstrap() error {
 	if err != nil {
 		return err
 	}
-	if err := execute([]string{"GOTOOLCHAIN=" + toolchain}, "go", "-C", "tools", "build", "-o", "../bin/", "tool"); err != nil {
-		return err
+	for _, dir := range toolModules {
+		// -o is resolved inside -C; the trailing slash makes it a directory.
+		bin, err := filepath.Rel(dir, "bin")
+		if err != nil {
+			return err
+		}
+		if err := execute([]string{"GOTOOLCHAIN=" + toolchain}, "go", "-C", dir, "build", "-o", filepath.ToSlash(bin)+"/", "tool"); err != nil {
+			return err
+		}
 	}
 	if err := os.WriteFile("bin/.tools-stamp", stamp, 0o600); err != nil {
 		return err
@@ -236,7 +249,11 @@ func pinnedToolchain() (string, error) {
 
 func toolsStamp() ([]byte, error) {
 	h := sha256.New()
-	for _, name := range []string{"go.mod", "go.sum", "tools/go.mod", "tools/go.sum"} {
+	names := []string{"go.mod", "go.sum"}
+	for _, dir := range toolModules {
+		names = append(names, dir+"/go.mod", dir+"/go.sum")
+	}
+	for _, name := range names {
 		data, err := os.ReadFile(name) //#nosec G304 -- fixed repository paths
 		if err != nil {
 			return nil, err
@@ -380,9 +397,11 @@ func fullChecks() error {
 	if err := doctor([]string{"-integration", "-race", "-containers"}); err != nil {
 		return err
 	}
-	for _, command := range [][]string{
-		{toolPath("govulncheck"), "./..."},
-		{toolPath("govulncheck"), "-C", "tools", "tool"},
+	commands := [][]string{{toolPath("govulncheck"), "./..."}}
+	for _, dir := range toolModules {
+		commands = append(commands, []string{toolPath("govulncheck"), "-C", dir, "tool"})
+	}
+	for _, command := range append(commands, [][]string{
 		{"go", "test", "-race", "-shuffle=on", "./..."},
 		{"go", "test", "-tags", "integration", "-race", "-count=1", "./..."},
 		//forge:begin example
@@ -394,7 +413,7 @@ func fullChecks() error {
 		{"docker", "compose", "-f", "deployments/docker-compose.yml", "--profile", "*", "config", "--quiet"},
 		{"docker", "compose", "-f", "deployments/docker-compose.yml", "--profile", "*", "pull", "--quiet"},
 		{"docker", "build", "-f", "deployments/Dockerfile", "-t", "gophling:check", "."},
-	} {
+	}...) {
 		if err := execute([]string{"CGO_ENABLED=1"}, command...); err != nil {
 			return err
 		}

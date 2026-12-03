@@ -26,6 +26,7 @@ jobs:
           cache-dependency-path: |
             go.sum
             tools/go.sum
+            tools/lint/go.sum
       - name: Install pinned development tools
         run: go run ./cmd/dev bootstrap
       - name: Download application dependencies

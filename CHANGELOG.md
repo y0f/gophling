@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- golangci-lint is pinned in its own module, `tools/lint/go.mod`, instead of
+  sharing `tools/go.mod` with the generators. In the shared module, Go's
+  version selection let one tool's upgrade move another's dependencies: hugo
+  0.170.0 (pulled in by air) raised `github.com/gobwas/glob` to v1.1.0, which
+  depguard does not build against, so every job that built the linter failed.
+  Bootstrap, `task vuln`, `task tidy`, CI and dependabot cover both modules.
+- hugo, used by air for file watching, moves to 0.170.0 for its published
+  advisories. `tools/go.mod` now needs Go 1.27; the application module keeps
+  Go 1.26.11 as its minimum.
+
 ## v2.1.1
 
 ### Security
