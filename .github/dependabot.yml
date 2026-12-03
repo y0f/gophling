@@ -13,11 +13,12 @@ updates:
     groups:
       go-dependencies:
         patterns: ["*"]
-  # Developer tooling (linter, generators, scanner, live reload) lives in its
-  # own module so it never enters the application's dependency graph, but it
-  # still needs bumping like everything else.
+  # Developer tooling (generators, scanner, live reload) lives in its own
+  # module so it never enters the application's dependency graph, but it still
+  # needs bumping like everything else. The linter has a module of its own, so
+  # a generator's upgrade can never move one of the analyzers it pins.
   - package-ecosystem: gomod
-    directory: "/tools"
+    directories: ["/tools", "/tools/lint"]
     schedule:
       interval: weekly
       day: monday

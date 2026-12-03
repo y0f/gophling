@@ -257,6 +257,8 @@ func TestToolsStampTracksPinnedInputs(t *testing.T) {
 	writeFixture(t, "go.sum", "application checksum")
 	writeFixture(t, "tools/go.mod", "toolchain go1.27.1")
 	writeFixture(t, "tools/go.sum", "first checksum")
+	writeFixture(t, "tools/lint/go.mod", "module tools/lint")
+	writeFixture(t, "tools/lint/go.sum", "first lint checksum")
 	before, err := toolsStamp()
 	if err != nil {
 		t.Fatal(err)
@@ -268,6 +270,14 @@ func TestToolsStampTracksPinnedInputs(t *testing.T) {
 	}
 	if string(before) == string(after) {
 		t.Fatal("changed pinned dependencies must invalidate the tools cache")
+	}
+	writeFixture(t, "tools/lint/go.sum", "updated lint checksum")
+	afterLint, err := toolsStamp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) == string(afterLint) {
+		t.Fatal("changed linter dependencies must invalidate the tools cache")
 	}
 	writeFixture(t, "go.sum", "updated application checksum")
 	updatedApp, err := toolsStamp()

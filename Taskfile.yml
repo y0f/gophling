@@ -65,6 +65,7 @@ tasks:
     cmds:
       - "{{.TOOLS}}/govulncheck{{.EXT}} ./..."
       - "{{.TOOLS}}/govulncheck{{.EXT}} -C tools tool"
+      - "{{.TOOLS}}/govulncheck{{.EXT}} -C tools/lint tool"
 
   test:
     desc: Run unit tests with coverage
@@ -154,10 +155,11 @@ tasks:
   # forge:end otlp
 
   tidy:
-    desc: Tidy both modules
+    desc: Tidy every module
     cmds:
       - go mod tidy
       - go -C tools mod tidy
+      - go -C tools/lint mod tidy
 
   ci:
     desc: Run all local gates including race, Postgres, vulnerability and container checks
