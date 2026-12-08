@@ -1,6 +1,4 @@
-// Package problem renders errors as RFC 9457 problem details
-// (application/problem+json), attaching the active trace ID so a failed
-// response can be traced back to its span.
+// Package problem writes RFC 9457 problem details with the active trace ID.
 package problem
 
 import (
@@ -13,7 +11,6 @@ import (
 
 const ContentType = "application/problem+json"
 
-// Problem is an RFC 9457 problem details object.
 type Problem struct {
 	Type     string `json:"type"`
 	Title    string `json:"title"`
@@ -23,8 +20,7 @@ type Problem struct {
 	TraceID  string `json:"traceId,omitempty"`
 }
 
-// New builds a problem with type "about:blank" and the standard title for the
-// status code, per RFC 9457 section 4.2.1.
+// New uses type about:blank with the status text as title (RFC 9457 4.2.1).
 func New(status int, detail string) *Problem {
 	return &Problem{
 		Type:   "about:blank",
@@ -34,9 +30,8 @@ func New(status int, detail string) *Problem {
 	}
 }
 
-// Write renders the problem, setting the trace ID from the request context and
-// defaulting the instance to the request path. The path is kept percent-encoded
-// because RFC 9457 section 3.1.5 requires instance to be a URI reference.
+// Write sets the trace ID and defaults instance to the request path, kept
+// percent-encoded because RFC 9457 3.1.5 requires a URI reference.
 func (p *Problem) Write(w http.ResponseWriter, r *http.Request) {
 	if sc := trace.SpanContextFromContext(r.Context()); sc.IsValid() {
 		p.TraceID = sc.TraceID().String()
@@ -51,7 +46,6 @@ func (p *Problem) Write(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Status is a convenience for writing a problem from just a status and detail.
 func Status(w http.ResponseWriter, r *http.Request, status int, detail string) {
 	New(status, detail).Write(w, r)
 }

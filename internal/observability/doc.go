@@ -1,4 +1,3 @@
-// Package observability wires structured logging, tracing, and metrics:
-// an slog logger with trace correlation and secret redaction, and
+// Package observability wires the redacting, trace-correlated logger and the
 // OpenTelemetry tracer and meter providers.
 package observability

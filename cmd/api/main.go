@@ -1,12 +1,13 @@
-// Command api is the service entrypoint. It loads configuration, wires
-// dependencies, starts the HTTP server and the background workers, and shuts
-// down gracefully on SIGINT or SIGTERM.
+// Command api runs the HTTP server and background workers, and shuts down
+// gracefully on SIGINT or SIGTERM.
 package main
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -82,22 +83,56 @@ func run() error {
 		if mintErr != nil {
 			return mintErr
 		}
-		// Logged in the message, not an attribute, so the redaction handler does
-		// not scrub it. Development only.
+		// In the message, not an attribute, so redaction leaves it readable.
 		logger.Warn("development auth uses an ephemeral key, do not use in production; bearer token: " + token)
 	}
 	authenticator := auth.NewAuthenticator(verifier)
 
-	// The worker tunables (key TTL, relay batch and poll interval, reaper
-	// cadence, outbox retention) are fixed on purpose. Promote one to
-	// internal/config when you actually need to vary it per environment.
+	// Worker tunables are fixed on purpose; promote one to config when it
+	// needs to vary per environment.
 	idemStore := idempotency.NewStore(pool, 24*time.Hour)
 
-	// Background workers run under a context we can cancel independently of the
-	// signal context, so they are also stopped when server.Run returns early on a
-	// serve error (where the signal context is never cancelled). The deferred
-	// cancel also guards the early-return paths below (e.g. a NewRouter error)
-	// where the goroutines are already running; keep it.
+	// Everything that can fail runs before the workers start, so an early
+	// return never leaves them running against a pool about to close.
+	health := server.NewHealth(pool)
+	router, err := server.NewRouter(server.RouterDeps{
+		Logger:        logger,
+		Telemetry:     telemetry,
+		Health:        health,
+		Authenticator: authenticator,
+		API: newApplicationAPI(pool,
+			idemStore,
+		),
+		Config: server.RouterConfig{
+			TrustedProxies:     cfg.HTTP.TrustedProxies,
+			CORSAllowedOrigins: cfg.HTTP.CORSAllowedOrigins,
+			RateLimitPerSecond: cfg.HTTP.RateLimitPerSecond,
+			RateLimitBurst:     cfg.HTTP.RateLimitBurst,
+			MaxBodyBytes:       cfg.HTTP.MaxBodyBytes,
+			Development:        !cfg.IsProduction(),
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	if cfg.Admin.Enabled {
+		admin := server.NewAdminServer(cfg.Admin)
+		listener, err := net.Listen("tcp", admin.Addr)
+		if err != nil {
+			return fmt.Errorf("admin listener: %w", err)
+		}
+		go func() {
+			logger.Info("admin server listening", slog.String("addr", admin.Addr))
+			if err := admin.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logger.Error("admin server stopped", slog.Any("error", err))
+			}
+		}()
+		defer shutdown(logger, "admin server", admin.Shutdown)
+	}
+
+	// Cancelled separately from the signal context, so a serve error that
+	// returns from server.Run also stops the workers.
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
 	defer cancelWorkers()
 
@@ -124,47 +159,11 @@ func run() error {
 		}
 	}()
 
-	if cfg.Admin.Enabled {
-		admin := server.NewAdminServer(cfg.Admin)
-		go func() {
-			logger.Info("admin server listening", slog.String("addr", admin.Addr))
-			if err := admin.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				logger.Error("admin server stopped", slog.Any("error", err))
-			}
-		}()
-		defer shutdown(logger, "admin server", admin.Shutdown)
-	}
-
-	health := server.NewHealth(pool)
-	router, err := server.NewRouter(server.RouterDeps{
-		Logger:        logger,
-		Telemetry:     telemetry,
-		Health:        health,
-		Authenticator: authenticator,
-		API: newApplicationAPI(pool,
-			idemStore,
-		),
-		Config: server.RouterConfig{
-			TrustedProxies:     cfg.HTTP.TrustedProxies,
-			CORSAllowedOrigins: cfg.HTTP.CORSAllowedOrigins,
-			RateLimitPerSecond: cfg.HTTP.RateLimitPerSecond,
-			RateLimitBurst:     cfg.HTTP.RateLimitBurst,
-			MaxBodyBytes:       cfg.HTTP.MaxBodyBytes,
-			Development:        !cfg.IsProduction(),
-		},
-	})
-	if err != nil {
-		return err
-	}
-
 	err = server.Run(ctx, cfg.HTTP, router, health, logger)
 
-	// Stop background workers and wait for them before the deferred pool.Close
-	// runs, so in the normal case none runs a query against a closed pool.
-	// cancelWorkers also covers the serve-error path, where the signal context
-	// was never cancelled. The wait is bounded (waitCtx.Done stays closed once
-	// fired) so a stuck worker cannot block shutdown indefinitely; a worker that
-	// exceeds the grace period may still observe a closed pool and log an error.
+	// Wait for the workers before the deferred pool.Close. The wait is bounded,
+	// so a stuck worker cannot block shutdown; one that overruns may still log
+	// an error against the closed pool.
 	cancelWorkers()
 	waitCtx, cancelWait := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelWait()
@@ -179,8 +178,7 @@ func run() error {
 		select {
 		case <-worker.done:
 		case <-waitCtx.Done():
-			// done and the deadline can be ready together; select picks randomly,
-			// so re-check done before warning to avoid a false "did not stop" log.
+			// Both can be ready at once and select picks randomly; re-check.
 			select {
 			case <-worker.done:
 			default:

@@ -9,9 +9,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// TraceHandler injects the active span's trace and span IDs into every record,
-// so a log line links straight to its trace. The IDs are read at emit
-// time from the context, so they always reflect the current span.
+// TraceHandler adds the active span's trace and span IDs to every record.
 type TraceHandler struct {
 	next slog.Handler
 }
@@ -26,8 +24,7 @@ func (h *TraceHandler) Enabled(ctx context.Context, level slog.Level) bool {
 
 func (h *TraceHandler) Handle(ctx context.Context, r slog.Record) error {
 	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
-		// A Record's attrs may share backing storage with a copy held by
-		// another handler, so it must be cloned before adding to it.
+		// Records can share attr storage with other handlers' copies.
 		r = r.Clone()
 		r.AddAttrs(
 			slog.String("trace_id", sc.TraceID().String()),
@@ -45,9 +42,8 @@ func (h *TraceHandler) WithGroup(name string) slog.Handler {
 	return &TraceHandler{next: h.next.WithGroup(name)}
 }
 
-// NewLogger builds the application logger: leveled output, trace correlation,
-// and sensitive-value redaction applied to every record. format is "json"
-// (default) or "text".
+// NewLogger builds the redacting, trace-correlated logger; format is json
+// (default) or text.
 func NewLogger(level slog.Level, format string) *slog.Logger {
 	opts := &slog.HandlerOptions{Level: level}
 	var base slog.Handler

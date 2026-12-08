@@ -7,22 +7,10 @@ import (
 	"strings"
 )
 
-// RealIP resolves the client address behind trusted reverse proxies and
-// rewrites r.RemoteAddr to it, so every later middleware (access log, rate
-// limiter) keys on the client rather than the proxy. It runs first in the
-// chain for that reason.
-//
-// Only X-Forwarded-For is consulted, and only when the connecting peer is
-// inside one of the trusted prefixes; otherwise the request is left untouched,
-// so a client cannot spoof its address by sending the header directly. Walking
-// the header from the right, the first hop that is not a trusted proxy is the
-// client: entries left of it were supplied by the client or by proxies we do
-// not control. An empty trusted list makes the middleware a pass-through.
-//
-// The rewritten value keeps the "host:port" shape of RemoteAddr, with port 0
-// because the client's own port is unknown. Readers that split the address,
-// including otelhttp's network.peer.address attribute, would otherwise fail on
-// a bare IPv6 literal.
+// RealIP rewrites r.RemoteAddr to the client behind trusted proxies. The
+// X-Forwarded-For header is read only when the TCP peer is trusted, and the
+// rightmost untrusted hop is the client: entries left of it are unverifiable.
+// Port 0 keeps the host:port shape that later readers split.
 func RealIP(trusted []netip.Prefix) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		if len(trusted) == 0 {
@@ -38,28 +26,25 @@ func RealIP(trusted []netip.Prefix) func(http.Handler) http.Handler {
 	}
 }
 
-// forwardedClient returns the client behind a trusted peer by walking the
-// forwarded chain from the right. When the chain yields nothing usable, it
-// falls back to the peer itself.
 func forwardedClient(peer netip.Addr, h http.Header, trusted []netip.Prefix) netip.Addr {
 	hops := forwardedFor(h)
+	client := peer
 	for i := len(hops) - 1; i >= 0; i-- {
 		hop, ok := parseAddr(hops[i])
 		if !ok {
-			// A trusted proxy wrote something that is not an address; do not
-			// guess, attribute the request to the proxy itself.
+			// Do not guess past a hop a trusted proxy wrote as garbage.
 			return peer
 		}
 		if !isTrusted(hop, trusted) {
 			return hop
 		}
+		// Every hop so far is trusted infrastructure, so the leftmost one is
+		// the originating client as that infrastructure saw it.
+		client = hop
 	}
-	return peer
+	return client
 }
 
-// forwardedFor flattens every X-Forwarded-For header value, in order, into
-// one list of trimmed hops. Proxies append, so the client is leftmost and the
-// last proxy before us is rightmost.
 func forwardedFor(h http.Header) []string {
 	var hops []string
 	for _, value := range h.Values("X-Forwarded-For") {
@@ -72,9 +57,8 @@ func forwardedFor(h http.Header) []string {
 	return hops
 }
 
-// parseAddr accepts "ip", "ip:port" and "[ipv6]:port" and returns the address
-// with any IPv4-mapped IPv6 form unmapped, so a mapped peer matches an IPv4
-// prefix.
+// parseAddr accepts ip, ip:port and [ipv6]:port, and unmaps IPv4-mapped IPv6
+// so such a peer matches an IPv4 prefix.
 func parseAddr(s string) (netip.Addr, bool) {
 	if host, _, err := net.SplitHostPort(s); err == nil {
 		s = host

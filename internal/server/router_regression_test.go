@@ -213,3 +213,75 @@ func TestValidatorDetailHasNoSchemaDump(t *testing.T) {
 		t.Fatalf("problem detail contains an embedded schema dump: %s", rec.Body.String())
 	}
 }
+
+// Preflights are rate limited, and a limited request still carries the CORS
+// headers a browser needs to read the 429.
+func TestPreflightIsRateLimited(t *testing.T) {
+	telemetry, err := observability.Setup(context.Background(), observability.TelemetryConfig{ServiceName: "test"})
+	if err != nil {
+		t.Fatalf("telemetry: %v", err)
+	}
+	t.Cleanup(func() { _ = telemetry.Shutdown(context.Background()) })
+	verifier, _, err := auth.NewVerifier(context.Background(), auth.Settings{}, true)
+	if err != nil {
+		t.Fatalf("verifier: %v", err)
+	}
+	router, err := server.NewRouter(server.RouterDeps{
+		Logger:        slog.New(slog.DiscardHandler),
+		Telemetry:     telemetry,
+		Health:        server.NewHealth(nil),
+		Authenticator: auth.NewAuthenticator(verifier),
+		Config: server.RouterConfig{
+			RateLimitPerSecond: 0.001, RateLimitBurst: 1, MaxBodyBytes: 1 << 20,
+			CORSAllowedOrigins: []string{"https://app.example"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("router: %v", err)
+	}
+	preflight := func() int {
+		req := httptest.NewRequest(http.MethodOptions, "/v1/widgets", nil)
+		req.Header.Set("Origin", "https://app.example")
+		req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if code := preflight(); code != http.StatusNoContent {
+		t.Fatalf("first preflight = %d, want 204", code)
+	}
+	if code := preflight(); code != http.StatusTooManyRequests {
+		t.Fatalf("second preflight = %d, want 429", code)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/v1/widgets", nil)
+	req.Header.Set("Origin", "https://app.example")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Access-Control-Allow-Origin") != "https://app.example" {
+		t.Fatalf("limited request: status %d, Access-Control-Allow-Origin %q", rec.Code, rec.Header().Get("Access-Control-Allow-Origin"))
+	}
+}
+
+// With an allow-list, a response to a request without Origin still varies on
+// it, so a shared cache cannot serve that copy to a cross-origin caller.
+func TestCORSVaryWithoutOrigin(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	for _, tc := range []struct {
+		name     string
+		allowed  []string
+		dev      bool
+		wantVary bool
+	}{
+		{"allow-list", []string{"https://app.example"}, false, true},
+		{"development reflects any origin", nil, true, true},
+		{"cors disabled", nil, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			server.CORS(tc.allowed, tc.dev)(next).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/widgets", nil))
+			if got := rec.Header().Get("Vary") == "Origin"; got != tc.wantVary {
+				t.Fatalf("Vary = %q, want Origin: %v", rec.Header().Get("Vary"), tc.wantVary)
+			}
+		})
+	}
+}

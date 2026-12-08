@@ -15,41 +15,36 @@ import (
 	"github.com/y0f/gophling/v2/internal/platform/problem"
 )
 
-// Claim ties a create to a client-supplied Idempotency-Key. The key is
-// inserted in the same transaction as the created row, so a concurrent retry
-// that loses the race is rolled back rather than creating a duplicate.
+// Claim ties a create to an Idempotency-Key. The key is inserted in the same
+// transaction as the row, so a concurrent retry that loses the race rolls back.
 type Claim struct {
 	Key  string
 	Hash string
 	TTL  time.Duration
 }
 
-// ErrReserved means another request already claimed the key; the caller
-// should replay the stored response.
+// ErrReserved means another request already claimed the key.
 var ErrReserved = errors.New("idempotency key already reserved")
 
-// maxKeyLen bounds the header, which is stored as the row key.
 const maxKeyLen = 255
 
-// subjectEscaper removes ':' from the subject, so the first ':' in a row key
-// always ends the subject: subject "a" with key "b:c" and subject "a:b" with
-// key "c" do not share the row key "a:b:c". Subjects without ':' or '%' keep
-// the row key they had before the escaping was added.
+// subjectEscaper removes ':' from the subject so the first ':' in a row key
+// ends it: subject "a" with key "b:c" and subject "a:b" with key "c" must not
+// share the row key "a:b:c".
 var subjectEscaper = strings.NewReplacer("%", "%25", ":", "%3A")
 
-// RowKey is the stored key for a caller's Idempotency-Key. The stored key is a
-// global primary key, so it is scoped to the caller: two principals picking
-// the same Idempotency-Key value must not be served each other's response.
+// RowKey scopes the stored key, a global primary key, to the caller, so two
+// principals using the same Idempotency-Key never see each other's response.
 func RowKey(subject, key string) string {
 	return subjectEscaper.Replace(subject) + ":" + key
 }
 
-// NewClaim validates key and subject and builds the claim. On failure it has
-// written a 400 and returns false. Every token without a "sub" claim would
-// share one namespace, so such a token is refused rather than mixed up.
+// NewClaim validates key and subject; on failure it writes a 400 and returns
+// false. Tokens without a sub claim would share one namespace, so they are
+// refused.
 func (s *Store) NewClaim(w http.ResponseWriter, r *http.Request, subject, key string, body []byte) (Claim, bool) {
 	if len(key) > maxKeyLen {
-		problem.Status(w, r, http.StatusBadRequest, "Idempotency-Key exceeds 255 characters")
+		problem.Status(w, r, http.StatusBadRequest, "Idempotency-Key exceeds 255 bytes")
 		return Claim{}, false
 	}
 	if subject == "" {
@@ -63,10 +58,9 @@ func (s *Store) NewClaim(w http.ResponseWriter, r *http.Request, subject, key st
 	}, true
 }
 
-// Replay writes the stored response for the claim when one exists. Location is
-// locationPrefix plus the stored body's JSON "id" field, and is omitted when
-// the body has none. It returns true when it has written a response (a replay,
-// a 409, or a 500 on lookup failure).
+// Replay writes the stored response for the claim, with Location set to
+// locationPrefix plus the body's "id" when present. It returns true when it
+// has written a response: a replay, a 409, or a 500.
 func (s *Store) Replay(w http.ResponseWriter, r *http.Request, claim Claim, locationPrefix string) bool {
 	record, err := s.Lookup(r.Context(), claim.Key, claim.Hash)
 	switch {
@@ -95,12 +89,11 @@ func writeRecord(w http.ResponseWriter, record *Record, locationPrefix string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Idempotency-Replayed", "true")
 	w.WriteHeader(record.Status)
-	// A previously stored JSON response, served back as application/json.
 	_, _ = w.Write(record.Body) //#nosec G705
 }
 
-// Put stores the response for the claim inside tx. It returns ErrReserved when
-// a concurrent request already holds the key, so tx rolls back.
+// Put stores the response inside tx, or returns ErrReserved when a concurrent
+// request holds the key so tx rolls back.
 func Put(ctx context.Context, tx pgx.Tx, claim Claim, status int, response any) error {
 	body, err := json.Marshal(response)
 	if err != nil {

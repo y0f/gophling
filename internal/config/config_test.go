@@ -1,6 +1,10 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+)
 
 func validConfig() Config {
 	c := Config{Env: EnvDevelopment}
@@ -8,6 +12,10 @@ func validConfig() Config {
 	c.HTTP.RateLimitPerSecond = 50
 	c.HTTP.RateLimitBurst = 100
 	c.HTTP.MaxBodyBytes = 1 << 20
+	c.HTTP.ReadHeaderTimeout = 5 * time.Second
+	c.HTTP.ShutdownTimeout = 20 * time.Second
+	c.Auth.Issuer = "gophling"
+	c.Auth.Audience = "gophling"
 	c.Database.URL = "postgres://forge:forge@localhost:5432/forge"
 	c.Database.MaxConns = 10
 	c.Database.MinConns = 2
@@ -37,6 +45,26 @@ func TestValidate(t *testing.T) {
 		{"zero max body", func(c *Config) { c.HTTP.MaxBodyBytes = 0 }},
 		{"unknown log level", func(c *Config) { c.Log.Level = "dbug" }},
 		{"unknown log format", func(c *Config) { c.Log.Format = "jsonn" }},
+		{"zero max conns", func(c *Config) { c.Database.MaxConns, c.Database.MinConns = 0, 0 }},
+		{"negative min conns", func(c *Config) { c.Database.MinConns = -1 }},
+		{"both jwks and public key", func(c *Config) {
+			c.Auth.JWKSURL = "https://issuer.example/jwks.json"
+			c.Auth.PublicKeyPath = "/keys/public.pem"
+		}},
+		{"production without issuer", func(c *Config) {
+			c.Env, c.Auth.JWKSURL, c.Auth.Issuer = EnvProduction, "https://issuer.example/jwks.json", " "
+		}},
+		{"production without audience", func(c *Config) {
+			c.Env, c.Auth.JWKSURL, c.Auth.Audience = EnvProduction, "https://issuer.example/jwks.json", ""
+		}},
+		{"admin port out of range", func(c *Config) { c.Admin.Enabled, c.Admin.Token, c.Admin.Port = true, "t", 70000 }},
+		{"admin port zero", func(c *Config) { c.Admin.Enabled, c.Admin.Token, c.Admin.Port = true, "t", 0 }},
+		{"zero header timeout", func(c *Config) { c.HTTP.ReadHeaderTimeout = 0 }},
+		{"zero shutdown timeout", func(c *Config) { c.HTTP.ShutdownTimeout = 0 }},
+		{"negative read timeout", func(c *Config) { c.HTTP.ReadTimeout = -time.Second }},
+		{"negative write timeout", func(c *Config) { c.HTTP.WriteTimeout = -time.Second }},
+		{"negative idle timeout", func(c *Config) { c.HTTP.IdleTimeout = -time.Second }},
+		{"negative drain delay", func(c *Config) { c.HTTP.DrainDelay = -time.Second }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -128,5 +156,94 @@ func TestLoadDefaultsToNoTrustedProxies(t *testing.T) {
 	}
 	if len(cfg.HTTP.TrustedProxies) != 0 {
 		t.Errorf("trusted proxies = %v, want none", cfg.HTTP.TrustedProxies)
+	}
+}
+
+func TestValidateAcceptsEdgeValues(t *testing.T) {
+	c := validConfig()
+	c.Env = EnvProduction
+	c.Auth.PublicKeyPath = "/keys/public.pem"
+	c.HTTP.ReadTimeout, c.HTTP.WriteTimeout, c.HTTP.IdleTimeout, c.HTTP.DrainDelay = 0, 0, 0, 0
+	c.Database.MinConns = 0
+	c.Admin.Port = 0 // ignored while the admin listener is disabled
+	if err := c.Validate(); err != nil {
+		t.Fatalf("valid edge config rejected: %v", err)
+	}
+}
+
+func TestLogLevelErrorListsEveryAcceptedValue(t *testing.T) {
+	c := validConfig()
+	c.Log.Level = "loud"
+	err := c.Validate()
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, level := range []string{"debug", "info", "warn", "warning", "error"} {
+		if !strings.Contains(err.Error(), level) {
+			t.Errorf("error %q does not mention %q", err, level)
+		}
+		c.Log.Level = level
+		if err := c.Validate(); err != nil {
+			t.Errorf("level %q rejected: %v", level, err)
+		}
+	}
+}
+
+func TestLoadDefaults(t *testing.T) {
+	t.Setenv("FORGE_ENV", EnvDevelopment)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Telemetry.ServiceName != "gophling" || cfg.Auth.Issuer != "gophling" || cfg.Auth.Audience != "gophling" {
+		t.Errorf("service/issuer/audience = %q/%q/%q, want gophling", cfg.Telemetry.ServiceName, cfg.Auth.Issuer, cfg.Auth.Audience)
+	}
+}
+
+func TestLoadTrimsCORSOrigins(t *testing.T) {
+	t.Setenv("FORGE_ENV", EnvDevelopment)
+	t.Setenv("FORGE_HTTP_CORS_ALLOWED_ORIGINS", " https://a.example , https://b.example,")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	got := strings.Join(cfg.HTTP.CORSAllowedOrigins, "|")
+	if got != "https://a.example|https://b.example" {
+		t.Errorf("origins = %q, want the two trimmed origins", got)
+	}
+}
+
+func TestLoadTrimsTrustedProxies(t *testing.T) {
+	t.Setenv("FORGE_ENV", EnvDevelopment)
+	t.Setenv("FORGE_HTTP_TRUSTED_PROXIES", " 10.0.0.0/8 , fd00::/8 ")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if len(cfg.HTTP.TrustedProxies) != 2 || cfg.HTTP.TrustedProxies[1].String() != "fd00::/8" {
+		t.Errorf("trusted proxies = %v, want 10.0.0.0/8 and fd00::/8", cfg.HTTP.TrustedProxies)
+	}
+}
+
+func TestLoadRejectsBothVerifiers(t *testing.T) {
+	t.Setenv("FORGE_ENV", EnvDevelopment)
+	t.Setenv("FORGE_AUTH_JWKS_URL", "https://issuer.example/jwks.json")
+	t.Setenv("FORGE_AUTH_PUBLIC_KEY_PATH", "/keys/public.pem")
+	if _, err := Load(); err == nil {
+		t.Fatal("both verifiers set loaded; want an error")
+	}
+}
+
+func TestLoadProductionRequiresIssuerAndAudience(t *testing.T) {
+	for _, name := range []string{"FORGE_AUTH_ISSUER", "FORGE_AUTH_AUDIENCE"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("FORGE_ENV", EnvProduction)
+			t.Setenv("FORGE_AUTH_JWKS_URL", "https://issuer.example/jwks.json")
+			t.Setenv("FORGE_AUTH_PUBLIC_KEY_PATH", "")
+			t.Setenv(name, " ")
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("err = %v, want one naming %s", err, name)
+			}
+		})
 	}
 }

@@ -16,10 +16,8 @@ var sensitiveKeys = []string{
 
 const redactedValue = "REDACTED"
 
-// RedactingHandler wraps a slog.Handler and replaces the values of attributes
-// whose key looks sensitive, recursing into groups and slog.LogValuer values
-// (which resolve to groups). It guards against logging
-// credentials by accident, which is the most common log-hygiene failure.
+// RedactingHandler replaces the values of attributes whose key looks
+// sensitive, recursing into groups and LogValuer values.
 type RedactingHandler struct {
 	next      slog.Handler
 	redactAll bool // A sensitive WithGroup name applies to every nested attribute.
@@ -34,8 +32,7 @@ func (h *RedactingHandler) Enabled(ctx context.Context, level slog.Level) bool {
 }
 
 func (h *RedactingHandler) Handle(ctx context.Context, r slog.Record) error {
-	// Most records carry nothing to redact; pass those through rather than
-	// copying every attr into a new record on the hot path.
+	// Hot path: most records need no copy.
 	clean := !h.redactAll
 	if clean {
 		r.Attrs(func(a slog.Attr) bool {
@@ -98,8 +95,7 @@ func redactAttr(a slog.Attr) slog.Attr {
 	if isSensitive(a.Key) {
 		return slog.String(a.Key, redactedValue)
 	}
-	// A LogValuer (such as a struct with a LogValue method) may resolve to a
-	// group holding sensitive keys, so resolve it before inspecting it.
+	// A LogValuer may resolve to a group holding sensitive keys.
 	a.Value = a.Value.Resolve()
 	if a.Value.Kind() == slog.KindGroup {
 		group := a.Value.Group()
