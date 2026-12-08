@@ -27,12 +27,8 @@ checks and leave them to CI rather than changing the tests.
 
 ## Parallel agents
 
-Run each agent in its own Git worktree. Integration tests create their own
-databases, but the Compose stack does not: give each worktree its own
-`COMPOSE_PROJECT_NAME`, `FORGE_DEV_API_PORT`, and `FORGE_DEV_DB_PORT` in `.env`
-so stacks do not share a volume or a port. For `go run ./cmd/dev run`, also set
-`FORGE_HTTP_PORT` and the port in `FORGE_DB_URL`.
-[AGENTS.md](../AGENTS.md#parallel-work) says who merges the shared files.
+Run each agent in its own Git worktree, set up as
+[AGENTS.md](../AGENTS.md#parallel-work) describes.
 
 ## Hosted environments
 

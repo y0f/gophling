@@ -11,6 +11,14 @@ its principal may perform.
    `internal/auth/principal.go`. An `admin` role has only its listed grants.
 6. Test no token (401), a token without permission (403), and an authorized
    token. Verify denied calls do not modify data.
+
+To try a policy by hand, shape the development token in `.env` (development
+only; production refuses both): `FORGE_AUTH_DEV_ROLES=viewer` gives a token
+whose writes are denied, and `FORGE_AUTH_DEV_SCOPES=notes:write` grants that
+scope. Both are comma-separated; empty roles mean `admin`. Restart
+`go run ./cmd/dev run` or rebuild the stack and copy the new token from the
+logs.
+
 7. Run `go run ./cmd/dev check` and `go test -tags integration -count=1 ./...`.
 
 Generated reads are public. If the data needs protection, change the contract,

@@ -284,8 +284,8 @@ func TestToolsStampTracksPinnedInputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(after) == string(updatedApp) {
-		t.Fatal("changed application dependencies must be downloaded by bootstrap")
+	if string(afterLint) != string(updatedApp) {
+		t.Fatal("an application dependency bump must not rebuild the tools")
 	}
 	if toolsExist() {
 		t.Fatal("a partial or absent toolchain must be rebuilt")
@@ -299,6 +299,38 @@ func writeFixture(t *testing.T, name, content string) {
 	}
 	if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPinnedToolchainIsReadPerModule(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeFixture(t, "tools/go.mod", "module tools\n\ngo 1.26.0\n\ntoolchain go1.27.1\n")
+	writeFixture(t, "tools/lint/go.mod", "module tools/lint\n\ngo 1.26.0\n\ntoolchain go1.27.2\n")
+	writeFixture(t, "other/go.mod", "module other\n")
+	for dir, want := range map[string]string{"tools": "go1.27.1", "tools/lint": "go1.27.2"} {
+		got, err := pinnedToolchain(dir)
+		if err != nil || got != want {
+			t.Errorf("pinnedToolchain(%s) = %q, %v; want %s", dir, got, err, want)
+		}
+	}
+	if _, err := pinnedToolchain("other"); err == nil || !strings.Contains(err.Error(), "other/go.mod") {
+		t.Errorf("err = %v, want one naming other/go.mod", err)
+	}
+}
+
+func TestFullCommandsRunTheGeneratorTestOnlyWhenPresent(t *testing.T) {
+	t.Chdir(t.TempDir())
+	hasGenerator := func() bool {
+		return slices.ContainsFunc(fullCommands(), func(argv []string) bool {
+			return slices.Contains(argv, "./cmd/forge")
+		})
+	}
+	if hasGenerator() {
+		t.Fatal("generator test scheduled in a project without cmd/forge")
+	}
+	writeFixture(t, generatorTest, "package main")
+	if !hasGenerator() {
+		t.Fatal("generator test not scheduled although it exists")
 	}
 }
 

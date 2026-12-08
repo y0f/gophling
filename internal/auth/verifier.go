@@ -92,6 +92,11 @@ type DevIssuer struct {
 }
 
 func (d *DevIssuer) Mint(subject string, roles []string, ttl time.Duration) (string, error) {
+	return d.MintWithScopes(subject, roles, nil, ttl)
+}
+
+// MintWithScopes also grants scopes, sent as the space-delimited scope claim.
+func (d *DevIssuer) MintWithScopes(subject string, roles, scopes []string, ttl time.Duration) (string, error) {
 	now := time.Now()
 	claims := Claims{
 		RegisteredClaims: jwt.RegisteredClaims{
@@ -102,6 +107,7 @@ func (d *DevIssuer) Mint(subject string, roles []string, ttl time.Duration) (str
 			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
 		},
 		Roles: roles,
+		Scope: strings.Join(scopes, " "),
 	}
 	return jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(d.key)
 }

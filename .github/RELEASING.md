@@ -2,9 +2,9 @@
 
 Pushing a `v*` tag runs the [release workflow](workflows/release.yml):
 
-1. GoReleaser builds archives of `api` and `migrate` for each platform, an SBOM
-   for each archive, and a `checksums.txt` signed with cosign keyless signing,
-   and uploads them to a draft release.
+1. GoReleaser builds Linux amd64 and arm64 archives of `api` and `migrate`,
+   an SBOM for each archive, and a `checksums.txt` signed with cosign keyless
+   signing, and uploads them to a draft release.
 2. Public GitHub.com repositories get build provenance attestations for every
    archive. Private repositories skip this step, because attestations there
    need GitHub Enterprise Cloud.

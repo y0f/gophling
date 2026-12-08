@@ -1,7 +1,6 @@
 # Run and diagnose checks
 
 ```sh
-go test ./...
 go run ./cmd/dev check
 go test -tags integration -count=1 ./...
 ```

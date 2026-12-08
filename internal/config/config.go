@@ -96,13 +96,24 @@ type TelemetryConfig struct {
 // AuthConfig selects how bearer tokens are verified: at most one of JWKSURL
 // and PublicKeyPath, and one is required in production. Development without
 // either uses an ephemeral key.
+//
+// Issuer and Audience have no envDefault: env substitutes a default for an
+// empty value too, which would let production boot on the placeholder. Load
+// fills them with devAuthName in development only.
 type AuthConfig struct {
 	JWKSURL       string        `env:"JWKS_URL"`
 	PublicKeyPath string        `env:"PUBLIC_KEY_PATH"`
-	Issuer        string        `env:"ISSUER" envDefault:"gophling"`
-	Audience      string        `env:"AUDIENCE" envDefault:"gophling"`
+	Issuer        string        `env:"ISSUER"`
+	Audience      string        `env:"AUDIENCE"`
 	DevTokenTTL   time.Duration `env:"DEV_TOKEN_TTL" envDefault:"24h"`
+	// DevRoles and DevScopes shape the token minted at startup in
+	// development, where empty roles mean admin; production refuses them.
+	DevRoles  []string `env:"DEV_ROLES" envSeparator:","`
+	DevScopes []string `env:"DEV_SCOPES" envSeparator:","`
 }
+
+// devAuthName is the issuer and audience development uses when none is set.
+const devAuthName = "gophling"
 
 type LogConfig struct {
 	Level  string `env:"LEVEL" envDefault:"info"`
@@ -119,6 +130,21 @@ func Load() (Config, error) {
 	cfg.Log.Level = strings.TrimSpace(cfg.Log.Level)
 	cfg.Log.Format = strings.TrimSpace(cfg.Log.Format)
 	cfg.HTTP.CORSAllowedOrigins = trimList(cfg.HTTP.CORSAllowedOrigins)
+	cfg.Auth.Issuer = strings.TrimSpace(cfg.Auth.Issuer)
+	cfg.Auth.Audience = strings.TrimSpace(cfg.Auth.Audience)
+	cfg.Auth.DevRoles = trimList(cfg.Auth.DevRoles)
+	cfg.Auth.DevScopes = trimList(cfg.Auth.DevScopes)
+	if cfg.Env == EnvDevelopment {
+		if cfg.Auth.Issuer == "" {
+			cfg.Auth.Issuer = devAuthName
+		}
+		if cfg.Auth.Audience == "" {
+			cfg.Auth.Audience = devAuthName
+		}
+		if len(cfg.Auth.DevRoles) == 0 {
+			cfg.Auth.DevRoles = []string{"admin"}
+		}
+	}
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -191,6 +217,14 @@ func (c Config) Validate() error {
 		}
 		if strings.TrimSpace(c.Auth.Audience) == "" {
 			errs = append(errs, errors.New("production requires FORGE_AUTH_AUDIENCE"))
+		}
+		// Production never mints a development token, so a value here is a
+		// development setting that leaked into the deployment.
+		if len(c.Auth.DevRoles) > 0 {
+			errs = append(errs, errors.New("FORGE_AUTH_DEV_ROLES is development-only; unset it in production"))
+		}
+		if len(c.Auth.DevScopes) > 0 {
+			errs = append(errs, errors.New("FORGE_AUTH_DEV_SCOPES is development-only; unset it in production"))
 		}
 	}
 	if c.Admin.Enabled {

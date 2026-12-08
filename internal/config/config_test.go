@@ -105,6 +105,8 @@ func TestLoadDefaultsToProduction(t *testing.T) {
 	}
 
 	t.Setenv("FORGE_AUTH_JWKS_URL", "https://issuer.example/.well-known/jwks.json")
+	t.Setenv("FORGE_AUTH_ISSUER", "https://issuer.example/")
+	t.Setenv("FORGE_AUTH_AUDIENCE", "api")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatalf("load: %v", err)
@@ -260,14 +262,89 @@ func TestLoadRejectsBothVerifiers(t *testing.T) {
 	}
 }
 
+// env substitutes envDefault for an empty value as well as an unset one, so
+// production must refuse both rather than boot on a placeholder.
 func TestLoadProductionRequiresIssuerAndAudience(t *testing.T) {
 	for _, name := range []string{"FORGE_AUTH_ISSUER", "FORGE_AUTH_AUDIENCE"} {
+		for _, value := range []string{"unset", "", " "} {
+			t.Run(name+"="+value, func(t *testing.T) {
+				clearEnv(t)
+				t.Setenv("FORGE_ENV", EnvProduction)
+				t.Setenv("FORGE_AUTH_JWKS_URL", "https://issuer.example/jwks.json")
+				t.Setenv("FORGE_AUTH_ISSUER", "https://issuer.example/")
+				t.Setenv("FORGE_AUTH_AUDIENCE", "api")
+				if value == "unset" {
+					if err := os.Unsetenv(name); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					t.Setenv(name, value)
+				}
+				if _, err := Load(); err == nil || !strings.Contains(err.Error(), name) {
+					t.Fatalf("err = %v, want one naming %s", err, name)
+				}
+			})
+		}
+	}
+}
+
+func TestLoadDevelopmentDefaultsIssuerAndAudience(t *testing.T) {
+	for _, value := range []string{"unset", "", " "} {
+		t.Run(value, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv("FORGE_ENV", EnvDevelopment)
+			if value != "unset" {
+				t.Setenv("FORGE_AUTH_ISSUER", value)
+				t.Setenv("FORGE_AUTH_AUDIENCE", value)
+			}
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("load: %v", err)
+			}
+			if cfg.Auth.Issuer != "gophling" || cfg.Auth.Audience != "gophling" {
+				t.Errorf("issuer/audience = %q/%q, want gophling", cfg.Auth.Issuer, cfg.Auth.Audience)
+			}
+		})
+	}
+}
+
+func TestLoadDevTokenSettings(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("FORGE_ENV", EnvDevelopment)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if strings.Join(cfg.Auth.DevRoles, ",") != "admin" || len(cfg.Auth.DevScopes) != 0 {
+		t.Errorf("default dev roles/scopes = %v/%v, want [admin]/[]", cfg.Auth.DevRoles, cfg.Auth.DevScopes)
+	}
+
+	t.Setenv("FORGE_AUTH_DEV_ROLES", " viewer , ")
+	t.Setenv("FORGE_AUTH_DEV_SCOPES", "widgets:write, notes:write")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if got := strings.Join(cfg.Auth.DevRoles, "|"); got != "viewer" {
+		t.Errorf("dev roles = %q, want viewer", got)
+	}
+	if got := strings.Join(cfg.Auth.DevScopes, "|"); got != "widgets:write|notes:write" {
+		t.Errorf("dev scopes = %q, want widgets:write|notes:write", got)
+	}
+}
+
+func TestLoadProductionRejectsDevTokenSettings(t *testing.T) {
+	for _, name := range []string{"FORGE_AUTH_DEV_ROLES", "FORGE_AUTH_DEV_SCOPES"} {
 		t.Run(name, func(t *testing.T) {
 			clearEnv(t)
 			t.Setenv("FORGE_ENV", EnvProduction)
 			t.Setenv("FORGE_AUTH_JWKS_URL", "https://issuer.example/jwks.json")
-			t.Setenv("FORGE_AUTH_PUBLIC_KEY_PATH", "")
-			t.Setenv(name, " ")
+			t.Setenv("FORGE_AUTH_ISSUER", "https://issuer.example/")
+			t.Setenv("FORGE_AUTH_AUDIENCE", "api")
+			if _, err := Load(); err != nil {
+				t.Fatalf("load without dev settings: %v", err)
+			}
+			t.Setenv(name, "admin")
 			if _, err := Load(); err == nil || !strings.Contains(err.Error(), name) {
 				t.Fatalf("err = %v, want one naming %s", err, name)
 			}

@@ -2,6 +2,8 @@ name: forge
 
 services:
   postgres:
+    # Pinned by digest; bump it together with .github/workflows/ci.yml and
+    # internal/testutil/postgres.go.
     image: postgres:18-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
     environment:
       POSTGRES_USER: forge
@@ -45,6 +47,8 @@ services:
       FORGE_ENV: development
       FORGE_DB_URL: postgres://forge:forge@postgres:5432/forge?sslmode=disable
       FORGE_OTEL_OTLP_ENDPOINT: ${FORGE_OTEL_OTLP_ENDPOINT:-}
+      FORGE_AUTH_DEV_ROLES: ${FORGE_AUTH_DEV_ROLES:-}
+      FORGE_AUTH_DEV_SCOPES: ${FORGE_AUTH_DEV_SCOPES:-}
     ports:
       - "127.0.0.1:${FORGE_DEV_API_PORT:-8080}:8080"
     depends_on:

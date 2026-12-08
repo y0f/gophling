@@ -105,10 +105,10 @@ func run(args []string) error {
 			{"test", []string{"go", "test", "-shuffle=on", "./..."}},
 		}
 		if args[0] == "ci" {
-			for _, s := range steps {
-				if err := execute(nil, s.argv...); err != nil {
-					return err
-				}
+			// fullChecks runs the unit tests under the race detector, so ci
+			// runs only lint here rather than the tests twice.
+			if err := execute(nil, steps[0].argv...); err != nil {
+				return err
 			}
 			return fullChecks()
 		}
@@ -206,22 +206,38 @@ func changedGoFiles(lists ...[]byte) []string {
 	return files
 }
 
+// bootstrap downloads the application's modules, so a hosted environment can
+// work offline after setup, and builds the pinned tools. Each step has its own
+// stamp, so an application dependency bump does not rebuild the tools.
 func bootstrap() error {
+	if err := os.MkdirAll("bin", 0o750); err != nil {
+		return err
+	}
+	modStamp, err := stampFiles("go.mod", "go.sum")
+	if err != nil {
+		return err
+	}
+	if !stampMatches("bin/.mod-stamp", modStamp) {
+		if err := execute(nil, "go", "mod", "download"); err != nil {
+			return err
+		}
+		if err := os.WriteFile("bin/.mod-stamp", modStamp, 0o600); err != nil {
+			return err
+		}
+	}
 	stamp, err := toolsStamp()
 	if err != nil {
 		return err
 	}
-	if existing, err := os.ReadFile("bin/.tools-stamp"); err == nil && bytes.Equal(existing, stamp) && toolsExist() {
+	if stampMatches("bin/.tools-stamp", stamp) && toolsExist() {
 		return nil
 	}
-	if err := execute(nil, "go", "mod", "download"); err != nil {
-		return err
-	}
-	toolchain, err := pinnedToolchain()
-	if err != nil {
-		return err
-	}
 	for _, dir := range toolModules {
+		// Each module builds with its own pinned toolchain, as CI does.
+		toolchain, err := pinnedToolchain(dir)
+		if err != nil {
+			return err
+		}
 		// -o is resolved inside -C; the trailing slash makes it a directory.
 		bin, err := filepath.Rel(dir, "bin")
 		if err != nil {
@@ -238,8 +254,14 @@ func bootstrap() error {
 	return nil
 }
 
-func pinnedToolchain() (string, error) {
-	content, err := os.ReadFile("tools/go.mod")
+func stampMatches(name string, stamp []byte) bool {
+	existing, err := os.ReadFile(name) //#nosec G304 -- fixed stamp paths
+	return err == nil && bytes.Equal(existing, stamp)
+}
+
+func pinnedToolchain(dir string) (string, error) {
+	name := filepath.Join(dir, "go.mod")
+	content, err := os.ReadFile(name) //#nosec G304 -- fixed tool module paths
 	if err != nil {
 		return "", err
 	}
@@ -249,15 +271,21 @@ func pinnedToolchain() (string, error) {
 			return fields[1], nil
 		}
 	}
-	return "", errors.New("tools/go.mod must pin a toolchain for reproducible generation")
+	return "", fmt.Errorf("%s must pin a toolchain for reproducible tools", filepath.ToSlash(name))
 }
 
+// toolsStamp covers only what the tool builds read: each tool module's go.mod
+// (which also pins its toolchain) and go.sum, and the target platform.
 func toolsStamp() ([]byte, error) {
-	h := sha256.New()
-	names := []string{"go.mod", "go.sum"}
+	var names []string
 	for _, dir := range toolModules {
 		names = append(names, dir+"/go.mod", dir+"/go.sum")
 	}
+	return stampFiles(names...)
+}
+
+func stampFiles(names ...string) ([]byte, error) {
+	h := sha256.New()
 	for _, name := range names {
 		data, err := os.ReadFile(name) //#nosec G304 -- fixed repository paths
 		if err != nil {
@@ -395,29 +423,40 @@ func snapshot(dir string) (map[string][]byte, error) {
 	return files, err
 }
 
+// generatorTest is scaffold-only: forge new deletes it with the generator.
+const generatorTest = "cmd/forge/generator_test.go"
+
 func fullChecks() error {
 	if err := doctor([]string{"-integration", "-race", "-containers"}); err != nil {
 		return err
 	}
-	commands := [][]string{{toolPath("govulncheck"), "./..."}}
-	for _, dir := range toolModules {
-		commands = append(commands, []string{toolPath("govulncheck"), "-C", dir, "tool"})
-	}
-	for _, command := range append(commands, [][]string{
-		{"go", "test", "-race", "-shuffle=on", "./..."},
-		{"go", "test", "-tags", "integration", "-race", "-count=1", "./..."},
-		{"go", "test", "-tags", "e2e", "-count=1", "-timeout", "15m", "./cmd/api"},
-		{"go", "test", "-tags", "generator", "-count=1", "./cmd/forge"},
-		{"docker", "compose", "config", "--quiet"},
-		{"docker", "compose", "pull", "--quiet"},
-		{"docker", "build", "-f", "deployments/Dockerfile", "-t", "api:check", "."},
-	}...) {
+	for _, command := range fullCommands() {
 		if err := execute([]string{"CGO_ENABLED=1"}, command...); err != nil {
 			return err
 		}
 	}
 	fmt.Println("Full local checks passed. CI also tests the minimum supported Go release.")
 	return nil
+}
+
+func fullCommands() [][]string {
+	commands := [][]string{{toolPath("govulncheck"), "./..."}}
+	for _, dir := range toolModules {
+		commands = append(commands, []string{toolPath("govulncheck"), "-C", dir, "tool"})
+	}
+	commands = append(commands,
+		[]string{"go", "test", "-race", "-shuffle=on", "./..."},
+		[]string{"go", "test", "-tags", "integration", "-race", "-count=1", "./..."},
+		[]string{"go", "test", "-tags", "e2e", "-count=1", "-timeout", "15m", "./cmd/api"},
+	)
+	if _, err := os.Stat(generatorTest); err == nil {
+		commands = append(commands, []string{"go", "test", "-tags", "generator", "-count=1", "./cmd/forge"})
+	}
+	return append(commands,
+		[]string{"docker", "compose", "config", "--quiet"},
+		[]string{"docker", "compose", "pull", "--quiet"},
+		[]string{"docker", "build", "-f", "deployments/Dockerfile", "-t", "api:check", "."},
+	)
 }
 
 func doctor(args []string) error {

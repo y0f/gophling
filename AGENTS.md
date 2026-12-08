@@ -25,6 +25,10 @@ compile errors; otherwise it reports every lint and test failure. Run it before
 handing off, and integration tests for SQL, migrations, transactions, and HTTP
 behavior. Report checks that could not run and why.
 
+`go run` does not pass SIGTERM on, so a supervisor or background job that stops
+`go run ./cmd/dev run` leaves the API on its port. Build dev first,
+`go build -o bin/ ./cmd/dev && bin/dev run`, or signal the whole process group.
+
 ## Rules
 
 - Edit `api/openapi.yaml`, `migrations/`, and `queries.sql` files (register a
@@ -38,7 +42,10 @@ behavior. Report checks that could not run and why.
   writes need `<table>:write`, granted by a token scope or in
   `internal/auth/principal.go`. The development token, logged at startup
   (`docker compose logs api` or the `dev run` output), has the `admin` role,
-  which gets no automatic grants for new resources.
+  which gets no automatic grants for new resources. Set
+  `FORGE_AUTH_DEV_ROLES` or `FORGE_AUTH_DEV_SCOPES` in `.env` (comma-separated,
+  development only) to test a denied write or a scope grant; every start logs a
+  new token.
 - Every behavior change gets a regression test. Never weaken or skip a check to
   make a change pass.
 - Never run `docker compose down -v` unless asked; it deletes the database.
@@ -50,9 +57,10 @@ behavior. Report checks that could not run and why.
 Give each worker its own worktree and its own module. One coordinator merges
 the shared files (`api/openapi.yaml`, `migrations/`, `sqlc.yaml`,
 `cmd/api/resources.go`, `internal/auth/principal.go`), then runs generate and
-the checks; generate reports duplicate migration numbers. Give each worktree
-its own `COMPOSE_PROJECT_NAME`, `FORGE_DEV_API_PORT`, and `FORGE_DEV_DB_PORT`
-in `.env`; for `go run ./cmd/dev run`, also `FORGE_HTTP_PORT` and the port in
+the checks; generate reports duplicate migration numbers. Integration tests
+create their own databases, but Compose stacks do not: give each worktree its
+own `COMPOSE_PROJECT_NAME`, `FORGE_DEV_API_PORT`, and `FORGE_DEV_DB_PORT` in
+`.env`; for `go run ./cmd/dev run`, also `FORGE_HTTP_PORT` and the port in
 `FORGE_DB_URL`. Run `go run ./cmd/dev bootstrap` once per worktree.
 
 ## Guides
