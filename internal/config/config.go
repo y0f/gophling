@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"strings"
 	"time"
 
@@ -160,6 +161,11 @@ func (c Config) Validate() error {
 		errs = append(errs, fmt.Errorf("FORGE_HTTP_PORT out of range: %d", c.HTTP.Port))
 	}
 	errs = append(errs, c.HTTP.validateTimeouts()...)
+	for _, origin := range c.HTTP.CORSAllowedOrigins {
+		if err := validateOrigin(origin); err != nil {
+			errs = append(errs, fmt.Errorf("FORGE_HTTP_CORS_ALLOWED_ORIGINS: %w", err))
+		}
+	}
 	if c.Database.URL == "" {
 		errs = append(errs, errors.New("FORGE_DB_URL is required"))
 	}
@@ -210,9 +216,36 @@ func (c Config) Validate() error {
 	return errors.Join(errs...)
 }
 
-// validateTimeouts rejects negative durations. Read, write and idle may be
-// zero, which net/http treats as no limit; the header and shutdown timeouts
-// may not, since zero leaves slow clients unbounded or skips draining.
+// validateOrigin accepts an exact browser origin, scheme://host[:port], since
+// CORS compares the Origin header verbatim. A wildcard, a trailing slash or a
+// path would never match and would leave CORS silently off.
+func validateOrigin(origin string) error {
+	const want = "want scheme://host[:port] with no path, query or fragment"
+	if origin == "*" {
+		return fmt.Errorf("wildcard %q is not supported; list each origin", origin)
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return fmt.Errorf("%q: %w; %s", origin, err, want)
+	}
+	if u.Scheme == "" || u.Hostname() == "" || u.User != nil || u.Opaque != "" || u.Path != "" ||
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.HasSuffix(origin, "#") {
+		return fmt.Errorf("%q: %s", origin, want)
+	}
+	// Browsers send the scheme and host in lower case.
+	if origin != strings.ToLower(origin) {
+		return fmt.Errorf("%q: use lower case, as browsers send it", origin)
+	}
+	return nil
+}
+
+// validateTimeouts rejects negative durations. Read and write may be zero,
+// which net/http treats as no limit. A zero idle timeout falls back to the
+// read timeout, so idle connections are unbounded only when both are zero.
+// The header timeout may not be zero, because net/http would fall back to the
+// read timeout, which may itself be zero; the shutdown timeout may not, since
+// zero skips draining. A zero drain delay starts the shutdown without waiting
+// for load balancers to notice readiness has gone off.
 func (h HTTPConfig) validateTimeouts() []error {
 	var errs []error
 	for _, d := range []struct {

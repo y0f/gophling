@@ -3,10 +3,12 @@ package main
 import (
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/y0f/gophling/v2/migrations"
 )
@@ -66,6 +68,42 @@ func TestMigrateRequiresDatabaseURL(t *testing.T) {
 				t.Fatalf("err = %v, want FORGE_DB_URL is required", err)
 			}
 		})
+	}
+}
+
+// A server that accepts but never answers must not hang the job:
+// FORGE_DB_CONNECT_TIMEOUT bounds the connection attempt.
+func TestMigrateAppliesConnectTimeout(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		var conns []net.Conn
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				for _, c := range conns {
+					_ = c.Close()
+				}
+				return
+			}
+			conns = append(conns, conn)
+		}
+	}()
+	t.Setenv("FORGE_DB_URL", "postgres://x:y@"+listener.Addr().String()+"/db?sslmode=disable")
+	t.Setenv("FORGE_DB_CONNECT_TIMEOUT", "200ms")
+
+	done := make(chan error, 1)
+	go func() { done <- run([]string{"status"}) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("migrate succeeded against a silent server")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("migrate still waiting on a silent server; FORGE_DB_CONNECT_TIMEOUT was not applied")
 	}
 }
 

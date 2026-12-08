@@ -122,7 +122,7 @@ func CORS(allowed []string, reflectAnyWhenEmpty bool) func(http.Handler) http.Ha
 					h := w.Header()
 					h.Set("Access-Control-Allow-Origin", origin)
 					if preflight {
-						h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+						h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 						h.Set("Access-Control-Allow-Headers", strings.Join(corsAllowedHeaders, ", "))
 						h.Set("Access-Control-Max-Age", "600")
 					} else {

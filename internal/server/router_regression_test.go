@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,8 +17,18 @@ import (
 	"github.com/y0f/gophling/v2/internal/server"
 )
 
-func regressionRouter(t *testing.T, maxBody int64) (http.Handler, string) {
+// regressionRouter builds the public handler with no database and no API
+// implementation, which covers the middleware and operational routes. Options
+// adjust the default config; it also returns a valid development token.
+func regressionRouter(t *testing.T, options ...func(*server.RouterConfig)) (http.Handler, string) {
 	t.Helper()
+	cfg := server.RouterConfig{
+		RateLimitPerSecond: 1000, RateLimitBurst: 1000, MaxBodyBytes: 1 << 20,
+		CORSAllowedOrigins: []string{"https://app.example"},
+	}
+	for _, option := range options {
+		option(&cfg)
+	}
 	telemetry, err := observability.Setup(context.Background(), observability.TelemetryConfig{ServiceName: "test"})
 	if err != nil {
 		t.Fatalf("telemetry: %v", err)
@@ -36,10 +47,7 @@ func regressionRouter(t *testing.T, maxBody int64) (http.Handler, string) {
 		Telemetry:     telemetry,
 		Health:        server.NewHealth(nil),
 		Authenticator: auth.NewAuthenticator(verifier),
-		Config: server.RouterConfig{
-			RateLimitPerSecond: 1000, RateLimitBurst: 1000, MaxBodyBytes: maxBody,
-			CORSAllowedOrigins: []string{"https://app.example"},
-		},
+		Config:        cfg,
 	})
 	if err != nil {
 		t.Fatalf("router: %v", err)
@@ -47,9 +55,13 @@ func regressionRouter(t *testing.T, maxBody int64) (http.Handler, string) {
 	return router, token
 }
 
+func withMaxBody(n int64) func(*server.RouterConfig) {
+	return func(c *server.RouterConfig) { c.MaxBodyBytes = n }
+}
+
 // The Host header is client-controlled, so it must not become a metric label.
 func TestHostHeaderDoesNotCreateMetricSeries(t *testing.T) {
-	router, _ := regressionRouter(t, 1<<20)
+	router, _ := regressionRouter(t)
 	for i := range 5 {
 		req := httptest.NewRequest(http.MethodGet, "/livez", nil)
 		req.Host = fmt.Sprintf("evil%d.example:%d", i, 1000+i)
@@ -70,7 +82,7 @@ func TestHostHeaderDoesNotCreateMetricSeries(t *testing.T) {
 }
 
 func TestDefaultedFieldsRejectExplicitNull(t *testing.T) {
-	router, token := regressionRouter(t, 1<<20)
+	router, token := regressionRouter(t)
 	for _, path := range []struct{ method, path string }{
 		{http.MethodPost, "/v1/widgets"},
 		{http.MethodPut, "/v1/widgets/00000000-0000-0000-0000-000000000001"},
@@ -94,7 +106,7 @@ func TestDefaultedFieldsRejectExplicitNull(t *testing.T) {
 // An oversized chunked body on a secured operation is a 413, not a 401 from
 // the security check that buffers the body.
 func TestChunkedOversizeBodyIs413(t *testing.T) {
-	router, token := regressionRouter(t, 64)
+	router, token := regressionRouter(t, withMaxBody(64))
 	body := `{"name":"` + strings.Repeat("a", 200) + `"}`
 	req := httptest.NewRequest(http.MethodPost, "/v1/widgets", strings.NewReader(body))
 	req.ContentLength = -1
@@ -110,7 +122,7 @@ func TestChunkedOversizeBodyIs413(t *testing.T) {
 // SingleJSONDocument does not read a non-JSON body, so the validator's
 // security check is the first to hit the size limit; that is still a 413.
 func TestChunkedOversizeNonJSONBodyIs413(t *testing.T) {
-	router, token := regressionRouter(t, 64)
+	router, token := regressionRouter(t, withMaxBody(64))
 	req := httptest.NewRequest(http.MethodPost, "/v1/widgets", strings.NewReader(strings.Repeat("a", 200)))
 	req.ContentLength = -1
 	req.Header.Set("Content-Type", "text/plain")
@@ -124,7 +136,7 @@ func TestChunkedOversizeNonJSONBodyIs413(t *testing.T) {
 
 // Every 401 carries a Bearer challenge (RFC 9110 15.5.2, RFC 6750 section 3).
 func TestUnauthorizedHasWWWAuthenticate(t *testing.T) {
-	router, _ := regressionRouter(t, 1<<20)
+	router, _ := regressionRouter(t)
 	req := httptest.NewRequest(http.MethodDelete, "/v1/widgets/00000000-0000-0000-0000-000000000001", nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
@@ -203,7 +215,7 @@ func TestRecovererAbortsStartedResponse(t *testing.T) {
 
 // Validator problem details stay one line, without the schema/value dump.
 func TestValidatorDetailHasNoSchemaDump(t *testing.T) {
-	router, _ := regressionRouter(t, 1<<20)
+	router, _ := regressionRouter(t)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/widgets?limit=0", nil))
 	if rec.Code != http.StatusBadRequest {
@@ -217,28 +229,9 @@ func TestValidatorDetailHasNoSchemaDump(t *testing.T) {
 // Preflights are rate limited, and a limited request still carries the CORS
 // headers a browser needs to read the 429.
 func TestPreflightIsRateLimited(t *testing.T) {
-	telemetry, err := observability.Setup(context.Background(), observability.TelemetryConfig{ServiceName: "test"})
-	if err != nil {
-		t.Fatalf("telemetry: %v", err)
-	}
-	t.Cleanup(func() { _ = telemetry.Shutdown(context.Background()) })
-	verifier, _, err := auth.NewVerifier(context.Background(), auth.Settings{}, true)
-	if err != nil {
-		t.Fatalf("verifier: %v", err)
-	}
-	router, err := server.NewRouter(server.RouterDeps{
-		Logger:        slog.New(slog.DiscardHandler),
-		Telemetry:     telemetry,
-		Health:        server.NewHealth(nil),
-		Authenticator: auth.NewAuthenticator(verifier),
-		Config: server.RouterConfig{
-			RateLimitPerSecond: 0.001, RateLimitBurst: 1, MaxBodyBytes: 1 << 20,
-			CORSAllowedOrigins: []string{"https://app.example"},
-		},
+	router, _ := regressionRouter(t, func(c *server.RouterConfig) {
+		c.RateLimitPerSecond, c.RateLimitBurst = 0.001, 1
 	})
-	if err != nil {
-		t.Fatalf("router: %v", err)
-	}
 	preflight := func() int {
 		req := httptest.NewRequest(http.MethodOptions, "/v1/widgets", nil)
 		req.Header.Set("Origin", "https://app.example")
@@ -283,5 +276,19 @@ func TestCORSVaryWithoutOrigin(t *testing.T) {
 				t.Fatalf("Vary = %q, want Origin: %v", rec.Header().Get("Vary"), tc.wantVary)
 			}
 		})
+	}
+}
+
+// The API uses PATCH, so a cross-origin preflight must allow it.
+func TestPreflightAllowsPatch(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	req := httptest.NewRequest(http.MethodOptions, "/v1/widgets/1", nil)
+	req.Header.Set("Origin", "https://app.example")
+	req.Header.Set("Access-Control-Request-Method", http.MethodPatch)
+	rec := httptest.NewRecorder()
+	server.CORS([]string{"https://app.example"}, false)(next).ServeHTTP(rec, req)
+	methods := strings.Split(rec.Header().Get("Access-Control-Allow-Methods"), ", ")
+	if !slices.Contains(methods, http.MethodPatch) {
+		t.Fatalf("Access-Control-Allow-Methods = %q, want PATCH", rec.Header().Get("Access-Control-Allow-Methods"))
 	}
 }

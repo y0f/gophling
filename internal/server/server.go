@@ -26,10 +26,17 @@ func Run(ctx context.Context, cfg config.HTTPConfig, handler http.Handler, healt
 		IdleTimeout:       cfg.IdleTimeout,
 	}
 
+	// Bind before logging, so "listening" is only reported once it is true and
+	// a port conflict fails Run instead of surfacing from the goroutine.
+	listener, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		return fmt.Errorf("http listener: %w", err)
+	}
+	logger.Info("http server listening", slog.String("addr", listener.Addr().String()))
+
 	serveErr := make(chan error, 1)
 	go func() {
-		logger.Info("http server listening", slog.String("addr", srv.Addr))
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
 		}
 	}()
