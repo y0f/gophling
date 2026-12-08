@@ -28,9 +28,13 @@ jobs:
             go.sum
             tools/go.sum
             tools/lint/go.sum
-      # Built from tools/lint/go.mod, the same module bootstrap builds locally,
-      # so no other tool's upgrade can move the analyzers it pins.
-      - run: go -C tools/lint build -o ../../bin/ tool
+      # Built from tools/lint/go.mod with its pinned toolchain, as bootstrap
+      # builds it locally, so no other tool's upgrade can move the analyzers it
+      # pins and a runner patch release cannot change the build.
+      - run: |
+          toolchain=$(awk '$1 == "toolchain" {print $2}' tools/lint/go.mod)
+          test -n "$toolchain"
+          GOTOOLCHAIN=$toolchain go -C tools/lint build -o ../../bin/ tool
       - run: ./bin/golangci-lint run ./...
 
   test:
@@ -102,8 +106,9 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        # Dependabot does not track service images: bump this digest together
-        # with the postgres image in compose.yaml and internal/testutil/postgres.go.
+        # Dependabot does not track service images: copy the digest from
+        # compose.yaml; TestPostgresImageMatchesAcrossFiles in internal/testutil
+        # fails while they differ.
         image: postgres:18-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
         env:
           POSTGRES_USER: forge_test
@@ -212,9 +217,13 @@ jobs:
             go.sum
             tools/go.sum
             tools/lint/go.sum
-      # Pinned in tools/go.mod rather than @latest, so a scan is reproducible
-      # and a scanner release cannot turn CI red on its own.
-      - run: go -C tools build -o ../bin/ golang.org/x/vuln/cmd/govulncheck
+      # Pinned in tools/go.mod rather than @latest and built with its pinned
+      # toolchain, as bootstrap does, so a scan is reproducible and a scanner
+      # release cannot turn CI red on its own.
+      - run: |
+          toolchain=$(awk '$1 == "toolchain" {print $2}' tools/go.mod)
+          test -n "$toolchain"
+          GOTOOLCHAIN=$toolchain go -C tools build -o ../bin/ golang.org/x/vuln/cmd/govulncheck
       - run: ./bin/govulncheck ./...
       - run: ./bin/govulncheck -C tools tool
       - run: ./bin/govulncheck -C tools/lint tool

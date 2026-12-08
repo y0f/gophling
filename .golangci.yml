@@ -8,7 +8,9 @@ run:
   build-tags:
     - integration
     - e2e
+    # forge:scaffold
     - generator
+    # /forge:scaffold
 
 linters:
   default: standard

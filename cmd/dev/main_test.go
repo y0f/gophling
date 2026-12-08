@@ -488,3 +488,18 @@ func TestRunTakesNoArguments(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestNoteMissingDotEnv(t *testing.T) {
+	t.Chdir(t.TempDir())
+	var out strings.Builder
+	noteMissingDotEnv(&out, ".env")
+	if want := "no .env found; copy .env.example to .env for development\n"; out.String() != want {
+		t.Fatalf("got %q, want %q", out.String(), want)
+	}
+	writeFixture(t, ".env", "FORGE_ENV=development\n")
+	out.Reset()
+	noteMissingDotEnv(&out, ".env")
+	if out.String() != "" {
+		t.Fatalf("got %q with .env present, want nothing", out.String())
+	}
+}

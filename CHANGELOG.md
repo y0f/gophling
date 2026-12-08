@@ -44,12 +44,19 @@
   is sent whenever CORS is on.
 - When every forwarding hop is trusted, the leftmost `X-Forwarded-For` address
   is the client.
-- Breaking: `FORGE_HTTP_CORS_ALLOWED_ORIGINS` rejects `*` and entries that are
-  not `scheme://host[:port]`, which never matched before.
+- Breaking: `FORGE_HTTP_CORS_ALLOWED_ORIGINS` rejects `*`, entries that are
+  not `scheme://host[:port]`, and empty or default ports (`:443` for https,
+  `:80` for http), none of which ever matched.
+- Breaking: development falls back to `gophling` for an empty
+  `FORGE_AUTH_ISSUER` and `FORGE_AUTH_AUDIENCE` only without a verifier; with
+  `FORGE_AUTH_JWKS_URL` or `FORGE_AUTH_PUBLIC_KEY_PATH` it requires both.
+  Development also rejects a `FORGE_AUTH_DEV_TOKEN_TTL` that is not positive.
+- `.env.example` binds `dev run` to `127.0.0.1`; `dev run` and `dev migrate`
+  say so when `.env` is missing.
 - The API and admin listeners fail startup when they cannot bind, and log
   "listening" only once bound.
 - `go run ./cmd/dev run` and `migrate` build the binary and run it, so Ctrl+C
-  reaches the process and a SIGTERM sent to dev is passed on. `go run` itself
+  reaches the process and a SIGINT or SIGTERM sent to dev is passed on. `go run` itself
   does not pass SIGTERM on: for a supervised run, build dev first
   (`go build -o bin/ ./cmd/dev && bin/dev run`). `migrate` honours
   `FORGE_DB_CONNECT_TIMEOUT`.
@@ -63,8 +70,9 @@
   application dependency bump no longer rebuilds the tools.
 - `go run ./cmd/dev migrate` accepts only `up`, `down`, `status`, and
   `version`.
-- CI: the `generated-api` job is now `generator`; update required checks that
-  name it.
+- CI: the `generated-api` job is now `generator`, and the `docker-e2e`,
+  `init`, `docs`, `eval-harness`, and `copilot-setup` jobs are gone. Update
+  required checks that name any of them.
 - golangci-lint is pinned in its own module, `tools/lint/go.mod`, so another
   tool's upgrade cannot move the analyzers it pins.
 

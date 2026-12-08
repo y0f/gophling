@@ -2,8 +2,9 @@ name: forge
 
 services:
   postgres:
-    # Pinned by digest; bump it together with .github/workflows/ci.yml and
-    # internal/testutil/postgres.go.
+    # Pinned by digest. Dependabot bumps only this one; copy it to
+    # .github/workflows/ci.yml and internal/testutil/postgres.go, which
+    # TestPostgresImageMatchesAcrossFiles in internal/testutil checks.
     image: postgres:18-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
     environment:
       POSTGRES_USER: forge

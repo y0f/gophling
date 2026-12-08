@@ -49,8 +49,9 @@ The fast check needs no database. The API serves on `http://localhost:8080`,
 its reference at `/docs`, and the contract at `/openapi.yaml`. In development
 the API logs a bearer token at startup. `docker compose down -v` also deletes
 the database volume. Compose reads `COMPOSE_PROJECT_NAME`,
-`FORGE_DEV_API_PORT`, `FORGE_DEV_DB_PORT`, and `FORGE_OTEL_OTLP_ENDPOINT` from
-`.env`; inside the container, `localhost` is the container itself.
+`FORGE_DEV_API_PORT`, `FORGE_DEV_DB_PORT`, `FORGE_OTEL_OTLP_ENDPOINT`,
+`FORGE_AUTH_DEV_ROLES`, and `FORGE_AUTH_DEV_SCOPES` from `.env`; inside the
+container, `localhost` is the container itself.
 
 To run the API from source, start only the database, then migrate and run:
 
