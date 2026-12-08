@@ -14,14 +14,53 @@ import (
 	"time"
 )
 
-// TestGeneratedProjects runs the user journey: forge new from a commit of this
-// working tree, then many resources, then the checks and integration tests.
-// Run with -tags generator and Docker or FORGE_TEST_DATABASE_URL for Postgres.
-// Tool bootstrap may download the pinned toolchain.
+// TestGeneratedProjects runs the user journey on a copy of this working tree.
+// In the scaffold it first runs forge new on that copy; in a project the copy
+// is the project. It then adds many resources and runs the checks and the
+// integration tests. Run with -tags generator and Docker or
+// FORGE_TEST_DATABASE_URL; tool bootstrap may download the pinned toolchain.
 func TestGeneratedProjects(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
 	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../.."))
-	scaffold := t.TempDir()
+	dir := copyWorkingTree(t, root)
+	module := modulePath(mustRead(t, filepath.Join(dir, "go.mod")))
+	if commands["new"] != nil {
+		// A major-version suffix exercises the module and tools path rewrite.
+		module = "example.com/generator/shop/v2"
+		scaffold := dir
+		dir = filepath.Join(t.TempDir(), "shop")
+		generatorCommand(t, root, "go", "run", "./cmd/forge", "new", dir, "-module", module, "-source", scaffold, "-ref", "HEAD")
+		generatorCommand(t, dir, "git", "diff", "--cached", "--check")
+		// git grep exits 1 when nothing matches, which is the passing case. The
+		// patterns are split so this file does not match itself after the rename.
+		grep := exec.Command("git", "grep", "-n", "-I", "-e", "goph"+"ling", "-e", "forge:"+"scaffold")
+		grep.Dir = dir
+		if out, err := grep.CombinedOutput(); err == nil || len(out) != 0 {
+			t.Fatalf("scaffold names left in the project (%v):\n%s", err, out)
+		}
+	}
+	generatorCommand(t, dir, "go", "run", "./cmd/dev", "check")
+	for _, resource := range []string{"Order", "Category", "Api", "Http", "Idempotency", "Store", "AuditTest", "InvoiceLinux", "Reference", "Value", strings.Repeat("A", 53)} {
+		generatorCommand(t, dir, "go", "run", "./cmd/forge", "add", "resource", resource, "-no-generate")
+	}
+	generatorCommand(t, dir, "go", "run", "./cmd/dev", "generate")
+	idempotent := hasPackageSources(filepath.Join(dir, "internal", "idempotency"))
+	grader, err := render("journey_test.go.tmpl", resource{Module: module, Idempotency: idempotent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cmd/api/generated_journey_test.go"), grader, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	generatorCommand(t, dir, "go", "run", "./cmd/dev", "check")
+	generatorCommand(t, dir, "go", "test", "-tags", "integration", "-count=1", "./cmd/api")
+}
+
+// copyWorkingTree copies the tracked and untracked files of root into a new
+// Git repository with one commit, as forge new and dev check expect.
+func copyWorkingTree(t *testing.T, root string) string {
+	t.Helper()
+	dir := t.TempDir()
 	files := strings.Split(strings.TrimSpace(generatorCommand(t, root, "git", "ls-files", "--cached", "--others", "--exclude-standard")), "\n")
 	for _, name := range files {
 		name = strings.TrimSpace(name)
@@ -35,7 +74,7 @@ func TestGeneratedProjects(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		dst := filepath.Join(scaffold, name)
+		dst := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
 			t.Fatal(err)
 		}
@@ -43,36 +82,19 @@ func TestGeneratedProjects(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	generatorCommand(t, scaffold, "git", "init", "--quiet")
-	generatorCommand(t, scaffold, "git", "add", "--all")
-	generatorCommand(t, scaffold, "git", "-c", "user.name=Generator Fixture", "-c", "user.email=generator-fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "test: scaffold fixture")
+	generatorCommand(t, dir, "git", "init", "--quiet")
+	generatorCommand(t, dir, "git", "add", "--all")
+	generatorCommand(t, dir, "git", "-c", "user.name=Generator Fixture", "-c", "user.email=generator-fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "test: fixture")
+	return dir
+}
 
-	// A major-version suffix exercises the module and tools path rewrite.
-	module := "example.com/generator/shop/v2"
-	dir := filepath.Join(t.TempDir(), "shop")
-	generatorCommand(t, root, "go", "run", "./cmd/forge", "new", dir, "-module", module, "-source", scaffold, "-ref", "HEAD")
-	generatorCommand(t, dir, "git", "diff", "--cached", "--check")
-	// git grep exits 1 when nothing matches, which is the passing case. The
-	// patterns are split so this file does not match itself after the rename.
-	grep := exec.Command("git", "grep", "-n", "-I", "-e", "goph"+"ling", "-e", "forge:"+"scaffold")
-	grep.Dir = dir
-	if out, err := grep.CombinedOutput(); err == nil || len(out) != 0 {
-		t.Fatalf("scaffold names left in the project (%v):\n%s", err, out)
-	}
-	generatorCommand(t, dir, "go", "run", "./cmd/dev", "check")
-	for _, resource := range []string{"Order", "Category", "Api", "Http", "Idempotency", "Store", "AuditTest", "InvoiceLinux", "Reference", "Value", strings.Repeat("A", 53)} {
-		generatorCommand(t, dir, "go", "run", "./cmd/forge", "add", "resource", resource, "-no-generate")
-	}
-	generatorCommand(t, dir, "go", "run", "./cmd/dev", "generate")
-	grader, err := render("journey_test.go.tmpl", resource{Module: module, Idempotency: true})
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	src, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "cmd/api/generated_journey_test.go"), grader, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	generatorCommand(t, dir, "go", "run", "./cmd/dev", "check")
-	generatorCommand(t, dir, "go", "test", "-tags", "integration", "-count=1", "./cmd/api")
+	return src
 }
 
 func generatorCommand(t *testing.T, dir, name string, args ...string) string {

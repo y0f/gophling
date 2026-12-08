@@ -16,8 +16,7 @@ import (
 	"github.com/y0f/gophling/v2/internal/platform/database"
 )
 
-// Repository is the persistence seam. Swap the implementation to change the
-// datastore without touching the service or handler.
+// Repository is the persistence seam; the service is tested against a fake.
 type Repository interface {
 	Create(ctx context.Context, in Input) (db.Widget, error)
 	CreateIdempotent(ctx context.Context, in Input, claim idempotency.Claim) (db.Widget, error)
@@ -35,7 +34,7 @@ func NewRepository(pool *pgxpool.Pool) Repository {
 	return &pgRepository{pool: pool}
 }
 
-// Create persists the widget, and its creation event, in one transaction.
+// Create persists the widget and its creation event in one transaction.
 func (r *pgRepository) Create(ctx context.Context, in Input) (db.Widget, error) {
 	var created db.Widget
 	err := database.WithinTx(ctx, r.pool, func(tx pgx.Tx) error {
@@ -62,15 +61,14 @@ func (r *pgRepository) insert(ctx context.Context, tx pgx.Tx, in Input) (db.Widg
 	return created, nil
 }
 
-// enqueueWidgetEvent records a lifecycle event in the same transaction as the
-// change. The event carries the API shape of the widget, so subscribers see
-// what API clients see.
-func enqueueWidgetEvent(ctx context.Context, tx pgx.Tx, eventType string, w db.Widget) error {
-	payload, err := json.Marshal(toAPIWidget(w))
+// enqueueWidgetEvent records an event in the change's transaction. It
+// carries the API shape, so subscribers see what API clients see.
+func enqueueWidgetEvent(ctx context.Context, tx pgx.Tx, eventType string, v db.Widget) error {
+	payload, err := json.Marshal(toAPIWidget(v))
 	if err != nil {
 		return err
 	}
-	return outbox.Enqueue(ctx, tx, w.ID, eventType, payload)
+	return outbox.Enqueue(ctx, tx, v.ID, eventType, payload)
 }
 
 func (r *pgRepository) Get(ctx context.Context, id uuid.UUID) (db.Widget, error) {
@@ -109,19 +107,15 @@ func (r *pgRepository) List(ctx context.Context, limit, offset int32) ([]db.Widg
 	return items, total, nil
 }
 
-// Update replaces the widget, and records its update event, in one transaction.
+// Update replaces the widget and records its update event in one transaction.
 func (r *pgRepository) Update(ctx context.Context, id uuid.UUID, in Input) (db.Widget, error) {
 	var updated db.Widget
 	err := database.WithinTx(ctx, r.pool, func(tx pgx.Tx) error {
 		var txErr error
-		updated, txErr = db.New(tx).UpdateWidget(ctx, id, in.Name, in.Description, in.Status)
-		if txErr != nil {
+		if updated, txErr = db.New(tx).UpdateWidget(ctx, id, in.Name, in.Description, in.Status); txErr != nil {
 			return txErr
 		}
-		if txErr := enqueueWidgetEvent(ctx, tx, "widget.updated", updated); txErr != nil {
-			return txErr
-		}
-		return nil
+		return enqueueWidgetEvent(ctx, tx, "widget.updated", updated)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return db.Widget{}, ErrNotFound
@@ -132,7 +126,7 @@ func (r *pgRepository) Update(ctx context.Context, id uuid.UUID, in Input) (db.W
 	return updated, nil
 }
 
-// Delete removes the widget, and records its deletion event, in one
+// Delete removes the widget and records its deletion event in one
 // transaction. A missing row rolls back so no event is left behind.
 func (r *pgRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	err := database.WithinTx(ctx, r.pool, func(tx pgx.Tx) error {
@@ -143,12 +137,8 @@ func (r *pgRepository) Delete(ctx context.Context, id uuid.UUID) error {
 		if rows == 0 {
 			return ErrNotFound
 		}
-		// Only the identity: the row is gone, and a subscriber that needs the
-		// last state has it from the preceding events.
-		if txErr := outbox.Enqueue(ctx, tx, id, "widget.deleted", []byte(`{"id":"`+id.String()+`"}`)); txErr != nil {
-			return txErr
-		}
-		return nil
+		// Only the id: subscribers have the last state from earlier events.
+		return outbox.Enqueue(ctx, tx, id, "widget.deleted", []byte(`{"id":"`+id.String()+`"}`))
 	})
 	if errors.Is(err, ErrNotFound) {
 		return ErrNotFound

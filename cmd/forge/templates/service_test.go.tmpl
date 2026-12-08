@@ -12,35 +12,54 @@ import (
 	db "{{.Module}}/internal/gen/db"
 )
 
+// fakeRepo records which methods ran, so tests can prove a denied call never
+// reached persistence.
 type fakeRepo struct {
-	createCalled bool
-	last         db.{{.Pascal}}
+	calls []string
+	last  db.{{.Pascal}}
 }
 
 func (f *fakeRepo) Create(_ context.Context, in Input) (db.{{.Pascal}}, error) {
-	f.createCalled = true
+	f.calls = append(f.calls, "Create")
 	f.last = db.{{.Pascal}}{ID: uuid.New(), Name: in.Name}
 	return f.last, nil
 }
 
 func (f *fakeRepo) Get(_ context.Context, _ uuid.UUID) (db.{{.Pascal}}, error) {
+	f.calls = append(f.calls, "Get")
 	return f.last, nil
 }
 
 func (f *fakeRepo) List(_ context.Context, _, _ int32) ([]db.{{.Pascal}}, int64, error) {
+	f.calls = append(f.calls, "List")
 	return []db.{{.Pascal}}{f.last}, 1, nil
 }
 
-func (f *fakeRepo) Delete(_ context.Context, _ uuid.UUID) error { return nil }
+func (f *fakeRepo) Update(_ context.Context, id uuid.UUID, in Input) (db.{{.Pascal}}, error) {
+	f.calls = append(f.calls, "Update")
+	f.last = db.{{.Pascal}}{ID: id, Name: in.Name}
+	return f.last, nil
+}
 
-func TestServiceCreateRequiresPermission(t *testing.T) {
-	repo := &fakeRepo{}
-	svc := NewService(repo)
-	if _, err := svc.Create(context.Background(), auth.Principal{}, Input{Name: "example"}); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("got %v, want ErrForbidden", err)
-	}
-	if repo.createCalled {
-		t.Error("repository Create should not run without permission")
+func (f *fakeRepo) Delete(_ context.Context, _ uuid.UUID) error {
+	f.calls = append(f.calls, "Delete")
+	return nil
+}
+
+func TestServiceWritesRequirePermission(t *testing.T) {
+	ctx, nobody := context.Background(), auth.Principal{}
+	for name, write := range map[string]func(*Service) error{
+		"create": func(s *Service) error { _, err := s.Create(ctx, nobody, Input{Name: "example"}); return err },
+		"update": func(s *Service) error { _, err := s.Update(ctx, nobody, uuid.New(), Input{Name: "example"}); return err },
+		"delete": func(s *Service) error { return s.Delete(ctx, nobody, uuid.New()) },
+	} {
+		repo := &fakeRepo{}
+		if err := write(NewService(repo)); !errors.Is(err, ErrForbidden) {
+			t.Errorf("%s: got %v, want ErrForbidden", name, err)
+		}
+		if len(repo.calls) != 0 {
+			t.Errorf("%s: denied call reached the repository: %v", name, repo.calls)
+		}
 	}
 }
 
@@ -56,31 +75,19 @@ func TestServiceCreateAllowsAuthorized(t *testing.T) {
 	}
 }
 
-func (f *fakeRepo) Update(_ context.Context, id uuid.UUID, in Input) (db.{{.Pascal}}, error) {
-	f.last = db.{{.Pascal}}{ID: id, Name: in.Name}
-	return f.last, nil
-}
-
-func TestServiceMutationsRequirePermission(t *testing.T) {
-	repo := &fakeRepo{}
-	svc := NewService(repo)
-	if _, err := svc.Update(context.Background(), auth.Principal{}, uuid.New(), Input{Name: "changed"}); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("update: %v", err)
-	}
-	if err := svc.Delete(context.Background(), auth.Principal{}, uuid.New()); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("delete: %v", err)
-	}
-	if repo.last.Name != "" {
-		t.Fatal("unauthorized update reached repository")
-	}
-}
-
 func TestServiceRejectsInvalidNames(t *testing.T) {
-	svc := NewService(&fakeRepo{})
 	actor := auth.Principal{Scopes: []string{PermissionWrite}}
 	for _, name := range []string{"", "   ", strings.Repeat("a", 201)} {
+		repo := &fakeRepo{}
+		svc := NewService(repo)
 		if _, err := svc.Create(context.Background(), actor, Input{Name: name}); !errors.Is(err, ErrInvalidInput) {
-			t.Errorf("name length %d: %v", len(name), err)
+			t.Errorf("create, name length %d: %v", len(name), err)
+		}
+		if _, err := svc.Update(context.Background(), actor, uuid.New(), Input{Name: name}); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("update, name length %d: %v", len(name), err)
+		}
+		if len(repo.calls) != 0 {
+			t.Errorf("invalid input reached the repository: %v", repo.calls)
 		}
 	}
 }

@@ -1,3 +1,6 @@
+// forge new creates a project from the scaffold. This file is scaffold-only:
+// forge new deletes it from the copy, so projects keep only add resource.
+
 package main
 
 import (
@@ -17,13 +20,11 @@ import (
 	"time"
 )
 
-// forge new clones the scaffold into a fresh directory and renames it. The
-// file deletes itself from the copy, so projects keep only `add resource`.
-
 const (
 	scaffoldRepository  = "github.com/y0f/gophling"
 	scaffoldName        = "gophling"
 	scaffoldToolsModule = "github.com/y0f/gophling/tools"
+	newUsage            = "forge new <dir> -module <path> [-ref <tag-or-commit>] [-source <git-url-or-path>]"
 )
 
 // scaffoldOnly describes the scaffold itself, not a project made from it.
@@ -37,12 +38,12 @@ var scaffoldOnly = []string{
 
 func init() {
 	commands["new"] = runNew
-	usage = "usage: forge new <dir> -module <path> [-ref <tag-or-commit>] | forge add resource <Name>"
+	usage = "usage: " + newUsage + "\n       " + strings.TrimPrefix(usage, "usage: ")
 }
 
 func runNew(args []string) error {
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return errors.New("usage: forge new <dir> -module <path> [-ref <tag-or-commit>] [-source <git-url-or-path>]")
+		return errors.New("usage: " + newUsage)
 	}
 	flags := flag.NewFlagSet("forge new", flag.ContinueOnError)
 	module := flags.String("module", "", "module path, for example github.com/you/app")
@@ -68,8 +69,11 @@ func newProject(dir, module, ref, source string) (err error) {
 	if err != nil {
 		return err
 	}
-	if _, err := os.Lstat(dest); !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("%s already exists", dest)
+	if err := mustNotExist(dest); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o750); err != nil {
+		return err
 	}
 	// Build next to the destination and rename at the end, so a failure never
 	// leaves a half-made project behind.
@@ -80,15 +84,10 @@ func newProject(dir, module, ref, source string) (err error) {
 	defer func() { err = errors.Join(err, os.RemoveAll(stage)) }()
 	project := filepath.Join(stage, "project")
 
-	if err := git("", "clone", "--quiet", "--", source, project); err != nil {
+	if err := clone(source, ref, project); err != nil {
 		return err
 	}
-	if ref != "" {
-		if err := git(project, "checkout", "--quiet", "--detach", ref); err != nil {
-			return err
-		}
-	}
-	revision, err := gitOutput(project, "rev-parse", "HEAD")
+	revision, err := gitOutput(project, "rev-parse", "--short=12", "HEAD")
 	if err != nil {
 		return err
 	}
@@ -104,30 +103,68 @@ func newProject(dir, module, ref, source string) (err error) {
 	if err := git(project, "add", "--all"); err != nil {
 		return err
 	}
+	// Checked again: something may have taken the name while we worked.
+	if err := mustNotExist(dest); err != nil {
+		return err
+	}
 	if err := os.Rename(project, dest); err != nil {
 		return err
 	}
-	fmt.Printf(`Created %s from %s@%s.
-Next:
+	fmt.Printf(`Created %s from %s at %s.
+The files are staged in a new Git repository; review them and commit. Next:
   cd %s
   go run ./cmd/dev bootstrap
   go run ./cmd/dev check
-`, dest, scaffoldRepository, revision[:min(12, len(revision))], dir)
+`, dest, source, revision, dir)
 	return nil
+}
+
+func mustNotExist(path string) error {
+	_, err := os.Lstat(path)
+	switch {
+	case err == nil:
+		return fmt.Errorf("%s already exists", path)
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	default:
+		return err
+	}
+}
+
+var releaseTagRe = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
+
+// clone fetches only the release when ref is a release tag. Any other ref, a
+// commit or an expression such as HEAD~1, needs the history, so it clones in
+// full and checks out afterwards.
+func clone(source, ref, dir string) error {
+	if releaseTagRe.MatchString(ref) {
+		return git("", "clone", "--quiet", "--depth", "1", "--branch", ref, "--", source, dir)
+	}
+	if err := git("", "clone", "--quiet", "--", source, dir); err != nil {
+		return err
+	}
+	if ref == "" {
+		return nil
+	}
+	return git(dir, "checkout", "--quiet", "--detach", ref)
 }
 
 // rewriteProject turns a scaffold checkout in dir into a project for module.
 // All access goes through an os.Root, so a symlink in the checkout cannot
 // lead a read or write outside it.
 func rewriteProject(dir, module string, year int) (err error) {
-	if projectModuleAt(dir) != moduleName {
-		return fmt.Errorf("scaffold module is not %s; use the forge from the same release (-ref)", moduleName)
-	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
+	goMod, err := root.ReadFile("go.mod")
+	if err != nil {
+		return err
+	}
+	if modulePath(goMod) != moduleName {
+		return fmt.Errorf("scaffold module is not %s; use the forge from the same release (-ref)", moduleName)
+	}
 	for _, p := range scaffoldOnly {
 		if err := root.RemoveAll(p); err != nil {
 			return err
@@ -164,11 +201,18 @@ func rewriteProject(dir, module string, year int) (err error) {
 	})
 }
 
-var scaffoldBlock = regexp.MustCompile(`(?s)<!-- forge:scaffold -->.*?<!-- /forge:scaffold -->\n*`)
+// Scaffold-only text sits between these markers, as Markdown comments or as
+// whole-line # comments in YAML.
+var scaffoldBlocks = []*regexp.Regexp{
+	regexp.MustCompile(`(?s)<!-- forge:scaffold -->.*?<!-- /forge:scaffold -->\n*`),
+	regexp.MustCompile(`(?ms)^[ \t]*# forge:scaffold\n.*?^[ \t]*# /forge:scaffold\n`),
+}
 
-// stripScaffoldBlocks removes Markdown that only describes the scaffold.
 func stripScaffoldBlocks(src string) string {
-	return scaffoldBlock.ReplaceAllString(src, "")
+	for _, re := range scaffoldBlocks {
+		src = re.ReplaceAllString(src, "")
+	}
+	return src
 }
 
 var composeName = regexp.MustCompile(`(?m)^(name:[ \t]*)forge[ \t]*$`)
@@ -190,11 +234,13 @@ func composeProjectName(module string) string {
 var copyrightLine = regexp.MustCompile(`(?m)^Copyright \(c\) \d{4} [^\r\n]+$`)
 
 // addCopyright keeps the scaffold's notice, as the MIT license requires, and
-// adds one for the project's owner.
+// adds one for the project's owner: the path element after the host, or the
+// host for a two-element path.
 func addCopyright(license, module string, year int) string {
-	owner := module
-	if _, rest, ok := strings.Cut(module, "/"); ok {
-		owner, _, _ = strings.Cut(rest, "/")
+	parts := strings.Split(unversionedModule(module), "/")
+	owner := parts[0]
+	if len(parts) > 2 {
+		owner = parts[1]
 	}
 	notices := copyrightLine.FindAllStringIndex(license, -1)
 	if len(notices) == 0 {
@@ -207,12 +253,21 @@ func addCopyright(license, module string, year int) string {
 var (
 	modulePathRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9.\-]*\.[a-z]+(/[A-Za-z0-9._\-]+)+$`)
 	majorSuffixRe    = regexp.MustCompile(`^v(?:[2-9]|[1-9][0-9]+)$`)
-	pseudoRevisionRe = regexp.MustCompile(`[.-][0-9]{14}-([0-9a-f]{12})(?:\+incompatible)?$`)
+	pseudoRevisionRe = regexp.MustCompile(`[.-][0-9]{14}-([0-9a-f]{12})$`)
 )
 
 func validateModule(module string) error {
 	if !modulePathRe.MatchString(module) {
 		return errors.New("-module must look like host.tld/owner/name")
+	}
+	elems := strings.Split(module, "/")
+	for _, elem := range elems[1:] {
+		if strings.Trim(elem, ".") == "" || strings.HasSuffix(elem, ".") {
+			return fmt.Errorf("-module has an invalid path element %q", elem)
+		}
+	}
+	if last := elems[len(elems)-1]; last == "v0" || last == "v1" {
+		return errors.New("-module may end in a major version only from v2 on")
 	}
 	return nil
 }
@@ -230,14 +285,23 @@ func projectName(module string) string { return path.Base(unversionedModule(modu
 // launcherRef is the scaffold version this forge was run at, so
 // `go run .../cmd/forge@v2.2.0 new` copies v2.2.0 rather than main.
 func launcherRef() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok || info.Main.Version == "" || info.Main.Version == "(devel)" {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		return versionRef(info.Main.Version)
+	}
+	return ""
+}
+
+// versionRef turns a module version into a git ref: a tag, or the commit of a
+// pseudo-version. Build metadata such as +dirty is not part of either.
+func versionRef(version string) string {
+	version, _, _ = strings.Cut(version, "+")
+	if version == "" || version == "(devel)" {
 		return ""
 	}
-	if m := pseudoRevisionRe.FindStringSubmatch(info.Main.Version); m != nil {
+	if m := pseudoRevisionRe.FindStringSubmatch(version); m != nil {
 		return m[1]
 	}
-	return info.Main.Version
+	return version
 }
 
 func git(dir string, args ...string) error {

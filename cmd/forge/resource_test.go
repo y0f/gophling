@@ -231,12 +231,12 @@ func TestApplyChangesRollsBackOnWriteFailure(t *testing.T) {
 	if err := os.Mkdir("blocked", 0o750); err != nil {
 		t.Fatal(err)
 	}
-	err := applyChanges([]change{{path: "first.go", data: []byte("package p"), mode: 0o600}, {path: "blocked", data: []byte("x"), mode: 0o600}})
+	err := applyChanges([]change{{path: "module/first.go", data: []byte("package p"), mode: 0o600}, {path: "blocked", data: []byte("x"), mode: 0o600}})
 	if err == nil {
 		t.Fatal("expected write failure")
 	}
-	if _, err := os.Stat("first.go"); !os.IsNotExist(err) {
-		t.Fatalf("new file not rolled back: %v", err)
+	if _, err := os.Stat("module"); !os.IsNotExist(err) {
+		t.Fatalf("new file and its directory not rolled back: %v", err)
 	}
 }
 

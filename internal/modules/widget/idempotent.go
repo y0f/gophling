@@ -54,9 +54,8 @@ func (s *Service) CreateIdempotent(ctx context.Context, actor auth.Principal, in
 }
 
 // CreateIdempotent persists the widget and its idempotency key in one
-// transaction. If a concurrent request already holds the key the create is
-// rolled back and idempotency.ErrReserved is returned, so the caller replays
-// the stored response instead of creating a duplicate.
+// transaction. When a concurrent request holds the key it rolls back and
+// returns idempotency.ErrReserved, and the caller replays the stored response.
 func (r *pgRepository) CreateIdempotent(ctx context.Context, in Input, claim idempotency.Claim) (db.Widget, error) {
 	var created db.Widget
 	err := database.WithinTx(ctx, r.pool, func(tx pgx.Tx) error {

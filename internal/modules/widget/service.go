@@ -12,9 +12,7 @@ import (
 // PermissionWrite is required to create, replace, or delete a widget.
 const PermissionWrite = "widgets:write"
 
-// Service holds the business rules for widgets, including authorization. It
-// depends on the Repository interface, so it is unit-testable without a
-// database.
+// Service holds the business rules for widgets, including authorization.
 type Service struct {
 	repo Repository
 }
@@ -23,7 +21,7 @@ func NewService(repo Repository) *Service {
 	return &Service{repo: repo}
 }
 
-func (s *Service) authorizeWrite(actor auth.Principal) error {
+func (*Service) authorizeWrite(actor auth.Principal) error {
 	if !actor.HasPermission(PermissionWrite) {
 		return ErrForbidden
 	}

@@ -29,7 +29,7 @@ func TestReplayChecksPermissionBeforeAccessingStore(t *testing.T) {
 }
 
 func (f *fakeRepo) CreateIdempotent(_ context.Context, in Input, _ idempotency.Claim) (db.{{.Pascal}}, error) {
-	f.createCalled = true
+	f.calls = append(f.calls, "CreateIdempotent")
 	f.last = db.{{.Pascal}}{ID: uuid.New(), Name: in.Name}
 	return f.last, nil
 }
@@ -41,7 +41,7 @@ func TestServiceCreateIdempotentRequiresPermission(t *testing.T) {
 	if !errors.Is(err, ErrForbidden) {
 		t.Fatalf("got %v, want ErrForbidden", err)
 	}
-	if repo.createCalled {
-		t.Error("repository CreateIdempotent should not run without permission")
+	if len(repo.calls) != 0 {
+		t.Errorf("denied call reached the repository: %v", repo.calls)
 	}
 }

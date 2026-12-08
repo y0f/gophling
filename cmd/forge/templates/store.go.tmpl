@@ -24,7 +24,7 @@ import (
 	{{- end}}
 )
 
-// Repository is the persistence seam for {{.Snake}}.
+// Repository is the persistence seam; the service is tested against a fake.
 type Repository interface {
 	Create(ctx context.Context, in Input) (db.{{.Pascal}}, error)
 	{{- if .Idempotency}}
@@ -45,7 +45,7 @@ func NewRepository(pool *pgxpool.Pool) Repository {
 }
 
 {{if or .Outbox .Idempotency -}}
-// Create persists the {{.Snake}}{{if .Outbox}} and its creation event{{end}} in one transaction.
+// Create persists the {{.Words}}{{if .Outbox}} and its creation event{{end}} in one transaction.
 func (r *pgRepository) Create(ctx context.Context, in Input) (db.{{.Pascal}}, error) {
 	var created db.{{.Pascal}}
 	err := database.WithinTx(ctx, r.pool, func(tx pgx.Tx) error {
@@ -67,18 +67,24 @@ func (r *pgRepository) insert(ctx context.Context, tx pgx.Tx, in Input) (db.{{.P
 		return db.{{.Pascal}}{}, err
 	}
 	{{- if .Outbox}}
-	// The event carries the API shape of the {{.Snake}}, so subscribers see
-	// what API clients see.
-	event, err := json.Marshal(toResponse(created))
-	if err != nil {
-		return db.{{.Pascal}}{}, err
-	}
-	if err := outbox.Enqueue(ctx, tx, created.ID, "{{.Snake}}.created", event); err != nil {
+	if err := enqueue{{.Pascal}}Event(ctx, tx, "{{.Snake}}.created", created); err != nil {
 		return db.{{.Pascal}}{}, err
 	}
 	{{- end}}
 	return created, nil
 }
+{{- if .Outbox}}
+
+// enqueue{{.Pascal}}Event records an event in the change's transaction. It
+// carries the API shape, so subscribers see what API clients see.
+func enqueue{{.Pascal}}Event(ctx context.Context, tx pgx.Tx, eventType string, v db.{{.Pascal}}) error {
+	payload, err := json.Marshal(toResponse(v))
+	if err != nil {
+		return err
+	}
+	return outbox.Enqueue(ctx, tx, v.ID, eventType, payload)
+}
+{{- end}}
 
 {{- else}}
 
@@ -103,45 +109,46 @@ func (r *pgRepository) Get(ctx context.Context, id uuid.UUID) (db.{{.Pascal}}, e
 	return found, nil
 }
 
-// List returns the page and total from the same database snapshot.
+// List reads the page and the total from one read-only snapshot, so the total
+// always agrees with the items returned.
 func (r *pgRepository) List(ctx context.Context, limit, offset int32) ([]db.{{.Pascal}}, int64, error) {
 	var (
 		items []db.{{.Pascal}}
 		total int64
 	)
-	err := pgx.BeginTxFunc(ctx, r.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		q := db.New(tx)
+	snapshot := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+	err := pgx.BeginTxFunc(ctx, r.pool, snapshot, func(tx pgx.Tx) error {
+		queries := db.New(tx)
 		var err error
-		if items, err = q.List{{.Plural}}(ctx, limit, offset); err != nil {
-			return err
+		if items, err = queries.List{{.Plural}}(ctx, limit, offset); err != nil {
+			return fmt.Errorf("list {{.Table}}: %w", err)
 		}
-		total, err = q.Count{{.Plural}}(ctx)
-		return err
+		if total, err = queries.Count{{.Plural}}(ctx); err != nil {
+			return fmt.Errorf("count {{.Table}}: %w", err)
+		}
+		return nil
 	})
 	if err != nil {
-		return nil, 0, fmt.Errorf("list {{.Snake}}: %w", err)
+		return nil, 0, err
 	}
 	return items, total, nil
 }
 
+{{if .Outbox -}}
+// Update replaces the {{.Words}} and records its update event in one transaction.
 func (r *pgRepository) Update(ctx context.Context, id uuid.UUID, in Input) (db.{{.Pascal}}, error) {
 	var updated db.{{.Pascal}}
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		var err error
-		updated, err = db.New(tx).Update{{.Pascal}}(ctx, id, in.Name)
-		if err != nil {
-			return err
+	err := database.WithinTx(ctx, r.pool, func(tx pgx.Tx) error {
+		var txErr error
+		if updated, txErr = db.New(tx).Update{{.Pascal}}(ctx, id, in.Name); txErr != nil {
+			return txErr
 		}
-		{{if .Outbox}}
-		body, err := json.Marshal(toResponse(updated))
-		if err != nil {
-			return err
-		}
-		return outbox.Enqueue(ctx, tx, id, "{{.Snake}}.updated", body)
-		{{- else}}
-		return nil
-		{{- end}}
+		return enqueue{{.Pascal}}Event(ctx, tx, "{{.Snake}}.updated", updated)
 	})
+{{- else -}}
+func (r *pgRepository) Update(ctx context.Context, id uuid.UUID, in Input) (db.{{.Pascal}}, error) {
+	updated, err := db.New(r.pool).Update{{.Pascal}}(ctx, id, in.Name)
+{{- end}}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return db.{{.Pascal}}{}, ErrNotFound
 	}
@@ -152,7 +159,7 @@ func (r *pgRepository) Update(ctx context.Context, id uuid.UUID, in Input) (db.{
 }
 
 {{if .Outbox -}}
-// Delete removes the {{.Snake}} and records its deletion event in one
+// Delete removes the {{.Words}} and records its deletion event in one
 // transaction. A missing row rolls back so no event is left behind.
 func (r *pgRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	err := database.WithinTx(ctx, r.pool, func(tx pgx.Tx) error {
@@ -163,15 +170,14 @@ func (r *pgRepository) Delete(ctx context.Context, id uuid.UUID) error {
 		if rows == 0 {
 			return ErrNotFound
 		}
-		// Only the identity: the row is gone, and a subscriber that needs the
-		// last state has it from the preceding events.
+		// Only the id: subscribers have the last state from earlier events.
 		return outbox.Enqueue(ctx, tx, id, "{{.Snake}}.deleted", []byte(`{"id":"`+id.String()+`"}`))
 	})
 	if errors.Is(err, ErrNotFound) {
 		return ErrNotFound
 	}
 	if err != nil {
-		return fmt.Errorf("delete {{.Snake}}: %w", err)
+		return fmt.Errorf("delete {{.Words}}: %w", err)
 	}
 	return nil
 }
@@ -181,7 +187,7 @@ func (r *pgRepository) Delete(ctx context.Context, id uuid.UUID) error {
 func (r *pgRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	rows, err := db.New(r.pool).Delete{{.Pascal}}(ctx, id)
 	if err != nil {
-		return fmt.Errorf("delete {{.Snake}}: %w", err)
+		return fmt.Errorf("delete {{.Words}}: %w", err)
 	}
 	if rows == 0 {
 		return ErrNotFound

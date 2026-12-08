@@ -11,6 +11,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/template"
 	"unicode"
@@ -239,11 +240,20 @@ func addComposition(src string, res resource) (string, error) {
 	return string(out), nil
 }
 
-// applyChanges rolls back completed writes if any later write fails. Existing
-// files retain their permissions; new files are never silently overwritten.
+// applyChanges rolls back completed writes, and the directories they created,
+// if any later write fails. Existing files retain their permissions; new files
+// are never silently overwritten.
 func applyChanges(changes []change) error {
-	var applied []change
+	var (
+		applied     []change
+		createdDirs []string
+	)
 	for _, c := range changes {
+		if dir := filepath.Dir(c.path); !slices.Contains(createdDirs, dir) {
+			if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+				createdDirs = append(createdDirs, dir)
+			}
+		}
 		if err := writeChange(c); err != nil {
 			errs := []error{err}
 			for i := len(applied) - 1; i >= 0; i-- {
@@ -257,6 +267,9 @@ func applyChanges(changes []change) error {
 				if rollbackErr != nil {
 					errs = append(errs, fmt.Errorf("rollback %s: %w", prev.path, rollbackErr))
 				}
+			}
+			for i := len(createdDirs) - 1; i >= 0; i-- {
+				_ = os.Remove(createdDirs[i]) // only succeeds once empty
 			}
 			return errors.Join(errs...)
 		}

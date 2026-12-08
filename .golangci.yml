@@ -29,11 +29,13 @@ linters:
         linters:
           - misspell
         text: "quizes"
+      # forge:scaffold
       # forge new creates the directory the user names; that path is the input.
       - path: cmd/forge/new\.go
         linters:
           - gosec
         text: "G703:"
+      # /forge:scaffold
       # Doc comments are present where they add value; do not require one on
       # every exported identifier (avoids comment noise).
       - linters:
