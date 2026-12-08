@@ -1,46 +1,57 @@
 # Repository guide
 
-Go HTTP API backed by PostgreSQL. Resources live in `internal/modules/<name>`;
-`cmd/api` wires them together. `internal/modules/widget` is the working
-reference for a resource.
+Go HTTP API on PostgreSQL. Each resource is one package in
+`internal/modules/<name>`; `internal/modules/widget` is the reference. `cmd/api`
+wires the modules together. `internal/gen` is generated from SQL and OpenAPI
+and committed.
 
 ## Commands
 
 ```sh
-go run ./cmd/dev bootstrap  # build the pinned tools into bin/; network on first use
-go run ./cmd/dev check      # generation, format, build, lint, unit tests
-go run ./cmd/dev generate   # regenerate internal/gen from SQL and OpenAPI
-go run ./cmd/dev fmt        # gofumpt and goimports; pass packages to scope
+go run ./cmd/dev bootstrap                # build the pinned tools into bin/
+go test ./internal/modules/<name>/        # focused test while editing
+go run ./cmd/dev generate                 # regenerate internal/gen
+go run ./cmd/dev check                    # generation, format, build, lint, unit tests
 go test -tags integration -count=1 ./...  # needs Docker or FORGE_TEST_DATABASE_URL
-go run ./cmd/dev ci         # full local gate; needs Docker and a C compiler
-go run ./cmd/dev doctor     # which prerequisites are available
+go run ./cmd/dev ci                       # full local gate; Docker and a C compiler
+go run ./cmd/dev doctor                   # which prerequisites are available
+go run ./cmd/dev migrate                  # apply migrations to the .env database
+go run ./cmd/dev run                      # run the API from source with .env
+go run ./cmd/dev fmt [paths]              # gofumpt and goimports
 ```
 
-Run a focused package test while editing and the fast check before handing
-off. The fast check stops at generation or compile errors; otherwise it reports
-every lint and test failure. Use integration tests for SQL, migrations,
-transactions, and HTTP behavior. Report checks that could not run and why.
+`check` reformats changed Go files; keep those edits. It stops at generation or
+compile errors; otherwise it reports every lint and test failure. Run it before
+handing off, and integration tests for SQL, migrations, transactions, and HTTP
+behavior. Report checks that could not run and why.
 
 ## Rules
 
-- Change `api/openapi.yaml`, `migrations/`, and `queries.sql` files, then
-  regenerate. Never edit `internal/gen` by hand or run generators off `$PATH`.
-- Add a resource with `go run ./cmd/forge add resource <Name>`.
-- Authorization belongs in services, before persistence. Being authenticated
-  grants no resource permission. Generated reads are public and writes need an
-  explicit permission; change that per resource when needed.
-- Add a regression test for every behavior change. Never weaken or skip an
-  existing check to make a change pass.
-- Do not delete the local database volume (`docker compose down -v`) unless
-  asked.
-- In pull requests, complete the AI-assistance declaration in the template.
+- Edit `api/openapi.yaml`, `migrations/`, and `queries.sql` files, then
+  regenerate. Never edit `internal/gen` by hand or run generators from `$PATH`.
+- Add a resource with `go run ./cmd/forge add resource <Name>`; preview it with
+  `-dry-run` first.
+- Add a field with a new migration; never edit an applied one. An index on an
+  existing table needs `CREATE INDEX CONCURRENTLY` under
+  `-- +goose NO TRANSACTION`; a test in `cmd/migrate` enforces it.
+- Authorization belongs in services, before persistence. Reads are public;
+  writes need `<table>:write`, granted by a token scope or in
+  `internal/auth/principal.go`. The development token has the `admin` role,
+  which gets no automatic grants for new resources.
+- Every behavior change gets a regression test. Never weaken or skip a check to
+  make a change pass.
+- Never run `docker compose down -v` unless asked; it deletes the database.
+- Commits follow Conventional Commits. In pull requests, complete the
+  AI-assistance section of the template.
 
 ## Parallel work
 
-Give each worker its own worktree and its own module. Shared files
-(`api/openapi.yaml`, `migrations/`, `cmd/api/resources.go`, `sqlc.yaml`) are
-merged by one coordinator, who then runs generate and the checks. Two branches
-can pick the same migration number; `generate` reports the clash.
+Give each worker its own worktree and its own module. One coordinator merges
+the shared files (`api/openapi.yaml`, `migrations/`, `sqlc.yaml`,
+`cmd/api/resources.go`, `internal/auth/principal.go`), then runs generate and
+the checks; generate reports duplicate migration numbers. Give each worktree
+its own `COMPOSE_PROJECT_NAME`, `FORGE_DEV_API_PORT`, and `FORGE_DEV_DB_PORT`
+in `.env`.
 
 ## Guides
 

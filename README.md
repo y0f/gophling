@@ -22,35 +22,47 @@ cd myapp
 go run ./cmd/dev bootstrap
 ```
 
-`forge new` copies the release it was run at, renames the module, and starts
-a fresh Git repository. Optional parts are listed under [Included](#included).
+`forge new` copies the scaffold at the release it was run at, renames the
+module and every use of the name gophling, removes scaffold-only files, and
+stages the result in a fresh Git repository, ready for the first commit. From a
+local checkout of this repository, copy its last commit instead:
+
+```sh
+go run ./cmd/forge new ../myapp -module github.com/you/myapp -source . -ref HEAD
+```
+
+The optional parts are listed under [Included](#included).
 <!-- /forge:scaffold -->
+
+<!-- Describe what this service does in one sentence. -->
 
 ## Run and verify
 
 ```sh
-go run ./cmd/dev check                                    # generation, format, build, lint, unit tests
-docker compose -f deployments/docker-compose.yml up -d --build  # API and Postgres
+go run ./cmd/dev check        # generation, format, build, lint, unit tests
+docker compose up -d --build  # API and Postgres
+docker compose logs api       # shows the development bearer token
+docker compose down           # stops the stack and keeps the data
 ```
 
 The fast check needs no database. The API serves on `http://localhost:8080`,
 its reference at `/docs`, and the contract at `/openapi.yaml`. In development
-the API logs a bearer token at startup:
+the API logs a bearer token at startup. `docker compose down -v` also deletes
+the database volume. Compose reads `COMPOSE_PROJECT_NAME`,
+`FORGE_DEV_API_PORT`, and `FORGE_DEV_DB_PORT` from `.env`.
+
+To run the API from source, start only the database, then migrate and run:
 
 ```sh
-docker compose -f deployments/docker-compose.yml logs api
-```
-
-`docker compose ... down` stops the stack and keeps the data; add `-v` to delete
-the database volume.
-
-To run the API from source against that database, copy `.env.example` to
-`.env`, then:
-
-```sh
+docker compose up -d postgres
+cp .env.example .env
 go run ./cmd/dev migrate
 go run ./cmd/dev run
 ```
+
+Both commands load `.env`; variables already set in the environment win. The
+full stack and `dev run` both listen on port 8080, so do not run them at once;
+`docker compose stop api` frees the port.
 
 ## Add a feature
 
@@ -79,13 +91,11 @@ environments.
 | HTTP | `net/http`, chi, OpenAPI validation, generated interfaces, RFC 9457 errors |
 | Data | PostgreSQL, pgx, sqlc, embedded goose migrations |
 | Auth | OIDC/JWKS or RSA verification; permissions checked in services |
-| Operations | Structured logs, Prometheus metrics, OpenTelemetry tracing, health probes, graceful drain |
+| Operations | Structured logs, Prometheus metrics, health probes, graceful drain, OpenTelemetry tracing (exported when `FORGE_OTEL_OTLP_ENDPOINT` is set) |
 | Tests | Unit tests and isolated real-Postgres integration tests |
 | Supply chain | Pinned tools and Actions, vulnerability checks, non-root image, signed releases |
 
-Optional parts. To remove one, delete its package, its migrations, and the
-lines that wire it into `cmd/api` and the widget module. The generator uses
-outbox and idempotency only while their packages exist.
+These parts are optional:
 
 | Part | What it does |
 | --- | --- |
@@ -94,8 +104,15 @@ outbox and idempotency only while their packages exist.
 | `internal/server/admin.go` | Token-protected pprof and expvar on a separate port, off by default. |
 | `internal/modules/widget` | The reference resource. Remove it once you have your own. |
 
-Production mode requires a token verifier. The local Compose stack runs in
-development mode, which signs tokens with a temporary key.
+To remove one, delete its package or file and its migrations, then fix what no
+longer compiles: `cmd/api`, `sqlc.yaml`, and the tests in `internal/server`
+and `cmd/forge` that reference it (`grep -rn` finds them). Resources generated
+afterwards no longer use the outbox or idempotency.
+
+Production mode requires `FORGE_AUTH_ISSUER`, `FORGE_AUTH_AUDIENCE`, and
+exactly one of `FORGE_AUTH_JWKS_URL` and `FORGE_AUTH_PUBLIC_KEY_PATH`. The local
+Compose stack runs in development mode, which signs tokens with a temporary
+key.
 
 ## Documentation
 

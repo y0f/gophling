@@ -20,9 +20,10 @@ With Docker and a C compiler available, run the full local gate:
 go run ./cmd/dev ci
 ```
 
-It adds the vulnerability scan, race and integration tests, the generator
-journey, and the container checks to the fast check. CI also runs the Go
-version matrix. See [testing](../docs/workflows/testing.md) for focused checks.
+It adds the vulnerability scan, race, integration and Docker end-to-end tests,
+the generator test, and the container checks to the fast check. CI also runs
+the tests with the minimum Go version. See
+[testing](../docs/workflows/testing.md) for focused checks.
 
 If you change SQL or the OpenAPI spec, run `go run ./cmd/dev generate` and
 commit the output. CI fails when `internal/gen` is out of date.
@@ -44,11 +45,13 @@ Formatters, linters, and code generators do not count as AI assistance.
 
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org)
   (`feat:`, `fix:`, `docs:`, ...). Release notes are generated from them.
-- Format with `go run ./cmd/dev fmt` (gofumpt and goimports).
+- Format with `go run ./cmd/dev fmt [paths]`, which runs the formatters the
+  linter enforces (gofumpt and goimports).
 - Add resources with `go run ./cmd/forge add resource <Name>`, one package per
   resource.
 - Handlers are plain `http.Handler`. Authorization lives in the service layer.
 - Add tests for changed behavior: real-Postgres integration tests for
   persistence, unit tests for service rules.
 
-`pre-commit install` runs the fast check before each commit.
+After `pre-commit install`, the fast check runs before each commit that
+changes Go, SQL, or YAML files.

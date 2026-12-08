@@ -19,12 +19,12 @@ adds ceremony that the median service does not need.
 Each resource is a package under `internal/modules` containing its SQL, store,
 service, and handler. Cross-cutting infrastructure is its own package under
 `internal/` (`platform/`, `server/`, `auth/`, `observability/`, and the
-optional slices). We keep light seams for swappable concerns and avoid
-interfaces that exist only to satisfy a pattern.
+optional parts). The store sits behind an interface so services can be tested
+with a fake; other dependencies use concrete types.
 
 ## Consequences
 
 Resource logic stays in one directory. `forge add resource` also updates the
 shared OpenAPI contract, SQL registration, migrations, and application wiring.
-The trade-off is some duplication between slices, which we accept over
+The trade-off is some duplication between modules, which we accept over
 premature shared abstractions.

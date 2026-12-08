@@ -27,7 +27,7 @@ Checks not run and why:
 ## Checklist
 
 - [ ] I reviewed the full diff and take responsibility for the change, including AI-assisted parts.
-- [ ] `go run ./cmd/dev check` passes (lint, generation drift, unit tests, build).
+- [ ] `go run ./cmd/dev check` passes (generation, format, build, lint, unit tests).
 - [ ] Database changes have integration test evidence; other applicable checks and limitations are listed above.
-- [ ] Commits follow Conventional Commits
-- [ ] Docs or ADRs updated if the change affects architecture or behavior
+- [ ] Commits follow Conventional Commits.
+- [ ] Docs or ADRs are updated if the change affects architecture or behavior.

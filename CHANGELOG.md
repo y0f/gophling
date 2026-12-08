@@ -2,17 +2,36 @@
 
 ## Unreleased
 
+### Added
+
+- `forge new <dir> -module <path>` creates a project from the scaffold at the
+  release it was run at. `-ref` picks another tag or commit and `-source`
+  another repository or local checkout. The files are staged in a fresh Git
+  repository, ready for the first commit.
+- `go run ./cmd/dev run` runs the API from source and `go run ./cmd/dev migrate`
+  applies migrations; both load `.env`, and variables already set in the
+  environment win.
+- `compose.yaml` at the repository root, so plain `docker compose` commands
+  work.
+
 ### Changed
 
-- `forge new <dir> -module <path>` replaces the interactive `forge init`
-  component picker. It copies the scaffold at the release it was run at,
-  renames the module, and starts a fresh repository. Every project now keeps
-  the outbox, idempotency keys, tracing, and the admin listener; the README
-  lists what to delete to drop one. `forge init`, `-with`, `-drop`, and
-  `init -recover` are gone, along with the `forge:begin`/`forge:end` markers.
+- `forge new` replaces the interactive `forge init` component picker. Every
+  project now keeps the outbox, idempotency keys, the admin listener, and the
+  release pipeline (`.github/workflows/release.yml`, `.goreleaser.yaml`),
+  formerly opt-in with `-with release`; the README lists what to delete to
+  drop an optional part. `forge init`, `-with`, `-drop`, and `init -recover`
+  are gone, along with the `forge:begin`/`forge:end` markers.
+- The default service name, JWT issuer, and audience are `gophling`, renamed to
+  the project name by `forge new`.
+- Breaking: production refuses to start when `FORGE_AUTH_ISSUER` or
+  `FORGE_AUTH_AUDIENCE` is empty, or unless exactly one of
+  `FORGE_AUTH_JWKS_URL` and `FORGE_AUTH_PUBLIC_KEY_PATH` is set.
+- The Compose file moved from `deployments/docker-compose.yml` to
+  `compose.yaml`. Its `name:` is still the project name; existing volumes are
+  reused only if `COMPOSE_PROJECT_NAME` is unchanged.
 - `go run ./cmd/dev` is the only task runner. Task and air are no longer
-  installed. `go run ./cmd/dev run` and `go run ./cmd/dev migrate` load `.env`;
-  use `docker compose -f deployments/docker-compose.yml` for the local stack.
+  installed.
 - The release workflow publishes GoReleaser's draft directly; the Python
   verification step is gone. Releases no longer include a `forge` binary;
   `go run github.com/y0f/gophling/v2/cmd/forge@<version>` still works.
