@@ -32,7 +32,7 @@ func TestSQLConfigPreservesExplicitModelNames(t *testing.T) {
 }
 
 // Generated imports must use the module of the project forge runs in, not the
-// scaffold's, so a prebuilt forge works in an initialised project.
+// scaffold's, so a prebuilt forge works in a project made by forge new.
 func TestNewResourceReadsModuleFromGoMod(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
@@ -50,7 +50,7 @@ func TestNewResourceReadsModuleFromGoMod(t *testing.T) {
 func TestNextStepsDescribeContractWorkflow(t *testing.T) {
 	for _, generated := range []bool{true, false} {
 		out := captureStdout(t, func() { printNextSteps(newResource("Invoice"), generated) })
-		for _, want := range []string{"api/openapi.yaml", "cmd/api/resources.go", "invoices:write", "go run ./cmd/dev check", "./bin/task migrate"} {
+		for _, want := range []string{"api/openapi.yaml", "cmd/api/resources.go", "invoices:write", "go run ./cmd/dev check", "go run ./cmd/dev migrate"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("missing %q in next steps: %s", want, out)
 			}
@@ -534,7 +534,7 @@ func TestGoTemplatesParseForEveryOptionalCombination(t *testing.T) {
 
 // The idempotency branches must render already formatted, without the stray
 // blank lines and import groups an untrimmed {{if}} leaves behind. The
-// idempotent templates are absent once the idempotency slice is dropped.
+// idempotent templates are skipped once internal/idempotency is deleted.
 func TestIdempotencyTemplatesRenderFormatted(t *testing.T) {
 	for _, idempotency := range []bool{false, true} {
 		res := newResource("Order")

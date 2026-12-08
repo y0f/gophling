@@ -13,7 +13,7 @@ updates:
     groups:
       go-dependencies:
         patterns: ["*"]
-  # Developer tooling (generators, scanner, live reload) lives in its own
+  # Developer tooling (generators, scanner) lives in its own
   # module so it never enters the application's dependency graph, but it still
   # needs bumping like everything else. The linter has a module of its own, so
   # a generator's upgrade can never move one of the analyzers it pins.
@@ -59,8 +59,6 @@ updates:
     groups:
       docker-compose:
         patterns: ["*"]
-        # Majors stay out of the group so each one arrives as its own PR. A
-        # bundled postgres major silently breaks `task up` for everyone holding
-        # an existing pgdata volume, and is easy to miss between grafana and
-        # tempo patch bumps.
+        # Majors stay out of the group so each one arrives as its own PR: a
+        # postgres major cannot start on an existing pgdata volume.
         update-types: ["minor", "patch"]

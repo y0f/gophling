@@ -34,7 +34,7 @@ before retrying. Separate worktrees avoid sharing that lock.
    Integration tests apply migrations to isolated databases.
 
 To migrate your development database, copy `.env.example` to `.env` and run
-`./bin/task migrate`.
+`go run ./cmd/dev migrate`.
 
 The logged development token has the `admin` role. For local Note writes, add
 `notes:write` to that role's existing grants in `internal/auth/principal.go`
@@ -49,6 +49,4 @@ For an operation on an existing resource, add its contract path and operation
 ID, regenerate, implement the typed handler, and delegate it in
 `cmd/api/resources.go`. Keep policy decisions in the service.
 
-<!-- forge:begin example -->
 `internal/modules/widget` includes a complete persistence and HTTP example.
-<!-- forge:end example -->

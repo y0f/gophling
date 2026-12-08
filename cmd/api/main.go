@@ -46,10 +46,8 @@ func run() error {
 		ServiceName:    cfg.Telemetry.ServiceName,
 		ServiceVersion: config.Version(),
 		Environment:    cfg.Env,
-		//forge:begin otlp
-		OTLPEndpoint: cfg.Telemetry.OTLPEndpoint,
-		SampleRatio:  cfg.Telemetry.SampleRatio,
-		//forge:end otlp
+		OTLPEndpoint:   cfg.Telemetry.OTLPEndpoint,
+		SampleRatio:    cfg.Telemetry.SampleRatio,
 	})
 	if err != nil {
 		return err
@@ -90,16 +88,11 @@ func run() error {
 	}
 	authenticator := auth.NewAuthenticator(verifier)
 
-	//forge:begin workers
 	// The worker tunables (key TTL, relay batch and poll interval, reaper
 	// cadence, outbox retention) are fixed on purpose. Promote one to
 	// internal/config when you actually need to vary it per environment.
-	//forge:end workers
-	//forge:begin idempotency
 	idemStore := idempotency.NewStore(pool, 24*time.Hour)
-	//forge:end idempotency
 
-	//forge:begin workers
 	// Background workers run under a context we can cancel independently of the
 	// signal context, so they are also stopped when server.Run returns early on a
 	// serve error (where the signal context is never cancelled). The deferred
@@ -108,7 +101,6 @@ func run() error {
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
 	defer cancelWorkers()
 
-	//forge:begin outbox
 	relay := outbox.NewRelay(pool, outbox.LogPublisher{Logger: logger}, logger, 100, 2*time.Second)
 	relayDone := make(chan struct{})
 	go func() {
@@ -117,17 +109,12 @@ func run() error {
 			logger.Error("outbox relay stopped", slog.Any("error", err))
 		}
 	}()
-	//forge:end outbox
 
 	reaper := maintenance.NewReaper(logger, 15*time.Minute,
-		//forge:begin idempotency
 		maintenance.Task{Name: "idempotency-keys", Run: idemStore.PurgeExpired},
-		//forge:end idempotency
-		//forge:begin outbox
 		maintenance.Task{Name: "outbox-messages", Run: func(c context.Context) (int64, error) {
 			return relay.PurgePublished(c, 7*24*time.Hour)
 		}},
-		//forge:end outbox
 	)
 	reaperDone := make(chan struct{})
 	go func() {
@@ -136,9 +123,7 @@ func run() error {
 			logger.Error("reaper stopped", slog.Any("error", err))
 		}
 	}()
-	//forge:end workers
 
-	//forge:begin admin
 	if cfg.Admin.Enabled {
 		admin := server.NewAdminServer(cfg.Admin)
 		go func() {
@@ -149,7 +134,6 @@ func run() error {
 		}()
 		defer shutdown(logger, "admin server", admin.Shutdown)
 	}
-	//forge:end admin
 
 	health := server.NewHealth(pool)
 	router, err := server.NewRouter(server.RouterDeps{
@@ -158,9 +142,7 @@ func run() error {
 		Health:        health,
 		Authenticator: authenticator,
 		API: newApplicationAPI(pool,
-			//forge:begin idempotency
 			idemStore,
-			//forge:end idempotency
 		),
 		Config: server.RouterConfig{
 			TrustedProxies:     cfg.HTTP.TrustedProxies,
@@ -177,7 +159,6 @@ func run() error {
 
 	err = server.Run(ctx, cfg.HTTP, router, health, logger)
 
-	//forge:begin workers
 	// Stop background workers and wait for them before the deferred pool.Close
 	// runs, so in the normal case none runs a query against a closed pool.
 	// cancelWorkers also covers the serve-error path, where the signal context
@@ -191,9 +172,7 @@ func run() error {
 		name string
 		done <-chan struct{}
 	}{
-		//forge:begin outbox
 		{"outbox relay", relayDone},
-		//forge:end outbox
 		{"reaper", reaperDone},
 	}
 	for _, worker := range workers {
@@ -209,7 +188,6 @@ func run() error {
 			}
 		}
 	}
-	//forge:end workers
 	return err
 }
 

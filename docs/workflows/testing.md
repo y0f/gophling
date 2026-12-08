@@ -26,7 +26,4 @@ generated code to make a test pass. Investigate blocked I/O and missing cleanup
 before extending timeouts.
 
 `go run ./cmd/dev ci` is the full local gate. CI also exercises its Go/OS matrix.
-<!-- forge:begin init -->
-Scaffold CI additionally tests initialized presets and generated resources.
-<!-- forge:end init -->
 Workflow files define the checks run on a pull request.

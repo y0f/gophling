@@ -21,12 +21,10 @@ type TelemetryConfig struct {
 	ServiceName    string
 	ServiceVersion string
 	Environment    string
-	//forge:begin otlp
 	// OTLPEndpoint enables export of sampled spans; empty keeps tracing
 	// in-process only. Metrics are on regardless.
 	OTLPEndpoint string
 	SampleRatio  float64
-	//forge:end otlp
 }
 
 // Telemetry owns the metric registry and a single shutdown hook that flushes
@@ -76,7 +74,6 @@ func Setup(ctx context.Context, cfg TelemetryConfig) (*Telemetry, error) {
 		sdktrace.WithResource(res),
 		sdktrace.WithSampler(sdktrace.NeverSample()),
 	)
-	//forge:begin otlp
 	if cfg.OTLPEndpoint != "" {
 		exporter, err := otlptracegrpc.New(ctx,
 			otlptracegrpc.WithEndpoint(cfg.OTLPEndpoint),
@@ -94,7 +91,6 @@ func Setup(ctx context.Context, cfg TelemetryConfig) (*Telemetry, error) {
 			sdktrace.WithBatcher(exporter),
 		)
 	}
-	//forge:end otlp
 	otel.SetTracerProvider(tracerProvider)
 
 	return &Telemetry{

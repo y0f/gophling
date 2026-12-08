@@ -13,9 +13,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  copilot-setup:
-    uses: ./.github/workflows/copilot-setup-steps.yml
-
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -122,7 +119,6 @@ jobs:
           cache-dependency-path: go.sum
       - run: go test -tags integration -race -count=1 ./...
 
-  # forge:begin example
   docker-e2e:
     runs-on: ubuntu-latest
     steps:
@@ -135,26 +131,6 @@ jobs:
           go-version: "1.27.x"
           cache-dependency-path: go.sum
       - run: go test -tags e2e -count=1 -timeout 15m ./cmd/api
-  # forge:end example
-
-  # forge:begin init
-  docs:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/jekyll-build-pages@44a6e6beabd48582f863aeeb6cb2151cc1716697 # v1.0.13
-        with:
-          source: docs
-          destination: tmp/site
-
-  eval-harness:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: python -m unittest discover -s evals -p 'test_*.py'
 
   generated-api:
     runs-on: ubuntu-latest
@@ -172,42 +148,6 @@ jobs:
             tools/lint/go.sum
       - run: go run ./cmd/dev bootstrap
       - run: go test -tags generator -count=1 ./cmd/forge
-
-  # Representative combinations of optional components must lint, build and
-  # pass tests against real Postgres. Generated resources must work in each
-  # selected combination. Removed by init itself.
-  init:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        options:
-          - "-with outbox,idempotency,otlp,admin,release"
-          - "-drop example"
-          - ""
-          - "-with outbox,idempotency,otlp,admin,release -drop example"
-          - "-with outbox -drop example"
-          - "-with idempotency -drop example"
-    steps:
-      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.27.x"
-          cache-dependency-path: |
-            go.sum
-            tools/go.sum
-            tools/lint/go.sum
-      - run: go run ./cmd/forge init -yes -module github.com/example/app ${{ matrix.options }}
-      - run: go run ./cmd/forge add resource Order
-      - run: go -C tools/lint build -o ../../bin/ tool
-      - run: ./bin/golangci-lint run ./...
-      - run: go test ./...
-      - run: go test -tags integration -count=1 ./...
-      - run: docker compose -f deployments/docker-compose.yml --profile "*" config --quiet
-  # forge:end init
 
   image:
     runs-on: ubuntu-latest
@@ -234,19 +174,13 @@ jobs:
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # docker-compose.yml is only ever run by hand through `task up`, so a
-      # broken service definition or interpolation would go unnoticed here.
+      # Nothing else runs docker-compose.yml, so a broken service definition
+      # or interpolation would otherwise reach main.
       - run: docker compose -f deployments/docker-compose.yml config --quiet
-      # forge:begin otlp
-      # Architecture-specific tags can pull on CI while breaking ARM developers.
-      - run: python -m unittest discover -s .github/scripts -p 'test_check_image_platforms.py'
-      - run: python .github/scripts/check_image_platforms.py deployments/docker-compose.yml otel-collector
-      # forge:end otlp
       # config never resolves image references, so an image bump to a tag that
-      # does not exist would still reach main and only fail at `task up`.
+      # does not exist would still reach main and only fail at `docker compose up`.
       - run: docker compose -f deployments/docker-compose.yml pull --quiet
 
-  # forge:begin release
   release-config:
     runs-on: ubuntu-latest
     steps:
@@ -254,7 +188,6 @@ jobs:
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: python -m unittest discover -s .github/scripts -p 'test_release.py'
       # release.yml only runs on a tag, so a broken .goreleaser.yaml would first
       # surface during a release. Validate it here with the same action and
       # pinned version the release itself uses.
@@ -262,7 +195,6 @@ jobs:
         with:
           version: v2.20.0
           args: check
-  # forge:end release
 
   vuln:
     runs-on: ubuntu-latest

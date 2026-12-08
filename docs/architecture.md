@@ -6,8 +6,8 @@
 cmd/
   api/        composition root: load config, wire dependencies, serve
   migrate/    apply migrations as an explicit deploy step
-  forge/      day-2 generator: go run ./cmd/forge add resource <Name>
-  dev/        pinned tool bootstrap and verification commands
+  forge/      generator: go run ./cmd/forge add resource <Name>
+  dev/        pinned tools, checks, and local run commands
 internal/
   config/         typed, validated environment configuration
   observability/  slog (trace correlation + redaction), OpenTelemetry, Prometheus
@@ -24,10 +24,6 @@ migrations/       versioned SQL, embedded into the binaries
 deployments/      Dockerfile and Docker Compose configuration
 ```
 
-<!-- forge:begin init -->
-`forge init` removes unselected components and its own installer.
-<!-- forge:end init -->
-
 ## Request flow
 
 Client → middleware → OpenAPI validation and authentication → handler →
@@ -37,7 +33,6 @@ A request passes global middleware, then the OpenAPI validator checks it against
 `api/openapi.yaml` and runs the bearer authentication function for protected
 operations. The handler maps transport types to the service, which enforces
 authorization before calling the repository.
-<!-- forge:begin outbox -->
 Writes that emit events persist the event to `outbox_messages` in the same
 transaction; a relay publishes them at-least-once and, while batches come back
 full, keeps draining within a tick. A message the publisher rejects records the
@@ -47,8 +42,12 @@ idempotent.
 
 The default `outbox.LogPublisher` logs event metadata and treats delivery as
 successful. Replace it in `cmd/api/main.go` with a broker or webhook `Publisher`
-when the application needs external delivery.
-<!-- forge:end outbox -->
+when the application needs external delivery. The relay publishes while it
+holds the batch's row locks and transaction, so keep `Publish` bounded by a
+timeout: a slow broker otherwise holds the transaction open.
+
+The rate limiter keeps its buckets in process memory, so each replica limits
+on its own. Enforce a global limit at the load balancer or gateway.
 
 ## Boundaries
 
@@ -68,16 +67,11 @@ when the application needs external delivery.
 
 Every log line and problem response carries the trace ID of the active span, so
 a log backend can link a line to its trace. Metrics are exposed at `/metrics`
-for Prometheus.
-<!-- forge:begin otlp -->
-Spans are exported when `FORGE_OTEL_OTLP_ENDPOINT` is set; `./bin/task observe` runs
-a Collector, Tempo, Prometheus and Grafana to receive them.
-<!-- forge:end otlp -->
+for Prometheus. Spans are exported over OTLP/gRPC when
+`FORGE_OTEL_OTLP_ENDPOINT` names a collector.
 
 `/metrics`, `/livez`, and `/readyz` are unauthenticated on the public listener,
 which is the usual Prometheus and Kubernetes-probe convention; restrict them at
 the network layer in production.
-<!-- forge:begin admin -->
 pprof and expvar are kept off the public listener entirely, on a separate
 token-gated admin server.
-<!-- forge:end admin -->

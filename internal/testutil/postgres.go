@@ -83,7 +83,7 @@ func migrateDatabase(ctx context.Context, dsn, name string) error {
 	// so external databases can be migrated concurrently by parallel tests.
 	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.FS)
 	if errors.Is(err, goose.ErrNoMigrations) {
-		return nil // A minimal initialized project has no migrations yet.
+		return nil // A project without resources has no migrations yet.
 	}
 	if err != nil {
 		return err

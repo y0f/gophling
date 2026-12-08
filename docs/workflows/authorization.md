@@ -15,8 +15,6 @@ its principal may perform.
 Generated reads are public. If the data needs protection, change the contract,
 service signatures, tests, and client examples together.
 
-<!-- forge:begin idempotency -->
 Idempotent creates check the caller's current write permission before returning
 a stored response. Keep this check when changing replay behavior, and test
 permission changes between the original request and its retry.
-<!-- forge:end idempotency -->

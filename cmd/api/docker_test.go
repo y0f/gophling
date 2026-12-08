@@ -130,13 +130,11 @@ func TestDockerAPI(t *testing.T) {
 	if !strings.HasPrefix(location, "/v1/widgets/") {
 		t.Fatalf("invalid Location: %q", location)
 	}
-	//forge:begin idempotency
 	replay, replayHeaders := send(http.MethodPost, "/v1/widgets", token, `{"name":"demo"}`, "docker-retry", http.StatusCreated)
 	if string(first) != string(replay) || replayHeaders.Get("Idempotency-Replayed") != "true" || replayHeaders.Get("Location") != location {
 		t.Fatal("idempotent retry changed the response")
 	}
 	send(http.MethodPost, "/v1/widgets", token, `{"name":"different"}`, "docker-retry", http.StatusConflict)
-	//forge:end idempotency
 	var created struct {
 		ID string `json:"id"`
 	}

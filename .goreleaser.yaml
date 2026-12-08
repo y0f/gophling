@@ -2,21 +2,13 @@ version: 2
 project_name: gophling
 
 release:
-  # forge:begin init
-  header: |
-    Read the [upgrade notes](https://github.com/y0f/gophling/blob/{{ .Tag }}/CHANGELOG.md)
-    before updating an existing project.
-  # forge:end init
-  # The workflow verifies uploaded assets before publishing this draft.
+  # Uploaded as a draft and published by the workflow once every asset is in
+  # place, so a repository with immutable releases still accepts the upload.
   draft: true
   use_existing_draft: true
   replace_existing_artifacts: true
   preflight:
     fail_on_error: true
-
-before:
-  hooks:
-    - go mod tidy
 
 builds:
   - id: api
@@ -39,19 +31,6 @@ builds:
       - -trimpath
     ldflags:
       - -s -w -X github.com/y0f/gophling/v2/internal/config.version={{ .Version }}
-    goos: [linux, darwin, windows]
-    goarch: [amd64, arm64]
-  - id: forge
-    main: ./cmd/forge
-    binary: forge
-    env:
-      - CGO_ENABLED=0
-    flags:
-      - -trimpath
-    # forge:begin init
-    ldflags:
-      - -s -w -X main.scaffoldVersion={{ .Tag }}
-    # forge:end init
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
 

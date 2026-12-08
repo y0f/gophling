@@ -88,18 +88,14 @@ func SecureHeaders(next http.Handler) http.Handler {
 var corsAllowedHeaders = []string{
 	"Authorization",
 	"Content-Type",
-	//forge:begin idempotency
 	"Idempotency-Key",
-	//forge:end idempotency
 }
 
 // corsExposedHeaders are the non-safelisted response headers a browser lets
 // cross-origin callers read.
 var corsExposedHeaders = []string{
 	"Location",
-	//forge:begin idempotency
 	"Idempotency-Replayed",
-	//forge:end idempotency
 }
 
 // CORS reflects allowed origins. With an empty allow-list it echoes any origin

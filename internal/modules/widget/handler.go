@@ -20,9 +20,7 @@ import (
 type Handler struct {
 	api.Unimplemented // Unrelated resource operations are implemented by the composition root.
 	service           *Service
-	//forge:begin idempotency
-	idempotency *idempotency.Store
-	//forge:end idempotency
+	idempotency       *idempotency.Store
 }
 
 func NewHandler(service *Service) *Handler {
@@ -66,12 +64,10 @@ func (h *Handler) CreateWidget(w http.ResponseWriter, r *http.Request) {
 	actor, _ := auth.PrincipalFrom(r.Context())
 	in := inputFromAPI(input)
 
-	//forge:begin idempotency
 	if key := r.Header.Get("Idempotency-Key"); h.idempotency != nil && key != "" {
 		h.createIdempotent(w, r, actor, in, body, key)
 		return
 	}
-	//forge:end idempotency
 	created, err := h.service.Create(r.Context(), actor, in)
 	if err != nil {
 		h.writeError(w, r, err)

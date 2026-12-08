@@ -20,9 +20,7 @@ import (
 // datastore without touching the service or handler.
 type Repository interface {
 	Create(ctx context.Context, in Input) (db.Widget, error)
-	//forge:begin idempotency
 	CreateIdempotent(ctx context.Context, in Input, claim idempotency.Claim) (db.Widget, error)
-	//forge:end idempotency
 	Get(ctx context.Context, id uuid.UUID) (db.Widget, error)
 	List(ctx context.Context, limit, offset int32) ([]db.Widget, int64, error)
 	Update(ctx context.Context, id uuid.UUID, in Input) (db.Widget, error)
@@ -58,15 +56,11 @@ func (r *pgRepository) insert(ctx context.Context, tx pgx.Tx, in Input) (db.Widg
 	if err != nil {
 		return db.Widget{}, err
 	}
-	//forge:begin outbox
 	if err := enqueueWidgetEvent(ctx, tx, "widget.created", created); err != nil {
 		return db.Widget{}, err
 	}
-	//forge:end outbox
 	return created, nil
 }
-
-//forge:begin outbox
 
 // enqueueWidgetEvent records a lifecycle event in the same transaction as the
 // change. The event carries the API shape of the widget, so subscribers see
@@ -78,8 +72,6 @@ func enqueueWidgetEvent(ctx context.Context, tx pgx.Tx, eventType string, w db.W
 	}
 	return outbox.Enqueue(ctx, tx, w.ID, eventType, payload)
 }
-
-//forge:end outbox
 
 func (r *pgRepository) Get(ctx context.Context, id uuid.UUID) (db.Widget, error) {
 	found, err := db.New(r.pool).GetWidget(ctx, id)
@@ -126,11 +118,9 @@ func (r *pgRepository) Update(ctx context.Context, id uuid.UUID, in Input) (db.W
 		if txErr != nil {
 			return txErr
 		}
-		//forge:begin outbox
 		if txErr := enqueueWidgetEvent(ctx, tx, "widget.updated", updated); txErr != nil {
 			return txErr
 		}
-		//forge:end outbox
 		return nil
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -153,13 +143,11 @@ func (r *pgRepository) Delete(ctx context.Context, id uuid.UUID) error {
 		if rows == 0 {
 			return ErrNotFound
 		}
-		//forge:begin outbox
 		// Only the identity: the row is gone, and a subscriber that needs the
 		// last state has it from the preceding events.
 		if txErr := outbox.Enqueue(ctx, tx, id, "widget.deleted", []byte(`{"id":"`+id.String()+`"}`)); txErr != nil {
 			return txErr
 		}
-		//forge:end outbox
 		return nil
 	})
 	if errors.Is(err, ErrNotFound) {
