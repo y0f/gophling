@@ -3,6 +3,7 @@ package {{.Snake}}
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 )
@@ -12,9 +13,11 @@ type Input struct {
 	Name string
 }
 
+// Validate enforces the limits of the input schema in api/openapi.yaml, so
+// callers that bypass the HTTP validator get the same rules.
 func (in Input) Validate() error {
 	if strings.TrimSpace(in.Name) == "" || utf8.RuneCountInString(in.Name) > 200 {
-		return ErrInvalidInput
+		return fmt.Errorf("%w: name must contain 1 to 200 characters", ErrInvalidInput)
 	}
 	return nil
 }
@@ -22,5 +25,5 @@ func (in Input) Validate() error {
 var (
 	ErrNotFound     = errors.New("{{.Words}} not found")
 	ErrForbidden    = errors.New("forbidden")
-	ErrInvalidInput = errors.New("name must contain 1 to 200 characters")
+	ErrInvalidInput = errors.New("invalid {{.Words}}")
 )
