@@ -6,7 +6,7 @@
 cmd/
   api/        composition root: load config, wire dependencies, serve
   migrate/    apply migrations as an explicit deploy step
-  forge/      generator: forge new, forge add resource
+  forge/      resource generator (forge add resource)
   dev/        pinned tools, checks, and local run commands
 internal/
   config/         typed, validated environment configuration

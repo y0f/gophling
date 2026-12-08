@@ -49,8 +49,9 @@ Formatters, linters, and code generators do not count as AI assistance.
   linter enforces (gofumpt and goimports).
 - Add resources with `go run ./cmd/forge add resource <Name>`, one package per
   resource.
-- Handlers are plain `http.Handler`. Authorization lives in the service layer.
-- Add tests for changed behavior: real-Postgres integration tests for
+- Handlers implement the generated server interface with `net/http` types.
+  Authorization lives in the service layer.
+- Add tests for changed behavior: real-PostgreSQL integration tests for
   persistence, unit tests for service rules.
 
 After `pre-commit install`, the fast check runs before each commit that

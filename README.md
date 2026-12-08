@@ -40,7 +40,7 @@ The optional parts are listed under [Included](#included).
 
 ```sh
 go run ./cmd/dev check        # generation, format, build, lint, unit tests
-docker compose up -d --build  # API and Postgres
+docker compose up -d --build  # API and PostgreSQL
 docker compose logs api       # shows the development bearer token
 docker compose down           # stops the stack and keeps the data
 ```
@@ -49,13 +49,14 @@ The fast check needs no database. The API serves on `http://localhost:8080`,
 its reference at `/docs`, and the contract at `/openapi.yaml`. In development
 the API logs a bearer token at startup. `docker compose down -v` also deletes
 the database volume. Compose reads `COMPOSE_PROJECT_NAME`,
-`FORGE_DEV_API_PORT`, and `FORGE_DEV_DB_PORT` from `.env`.
+`FORGE_DEV_API_PORT`, `FORGE_DEV_DB_PORT`, and `FORGE_OTEL_OTLP_ENDPOINT` from
+`.env`; inside the container, `localhost` is the container itself.
 
 To run the API from source, start only the database, then migrate and run:
 
 ```sh
-docker compose up -d postgres
 cp .env.example .env
+docker compose up -d postgres
 go run ./cmd/dev migrate
 go run ./cmd/dev run
 ```
@@ -79,7 +80,7 @@ require `notes:write`, which no role has until you grant it. The
 A coding agent can do the same from a prompt such as:
 
 > Add a Note resource. Keep reads public and require notes:write for writes.
-> Test invalid input and denied writes, then run the fast and integration checks.
+> Test invalid input and denied writes, then run the fast check and integration tests.
 
 Agents read [AGENTS.md](AGENTS.md); [agent setup](docs/agents.md) covers hosted
 environments.
@@ -92,7 +93,7 @@ environments.
 | Data | PostgreSQL, pgx, sqlc, embedded goose migrations |
 | Auth | OIDC/JWKS or RSA verification; permissions checked in services |
 | Operations | Structured logs, Prometheus metrics, health probes, graceful drain, OpenTelemetry tracing (exported when `FORGE_OTEL_OTLP_ENDPOINT` is set) |
-| Tests | Unit tests and isolated real-Postgres integration tests |
+| Tests | Unit tests and isolated real-PostgreSQL integration tests |
 | Supply chain | Pinned tools and Actions, vulnerability checks, non-root image, signed releases |
 
 These parts are optional:
@@ -104,9 +105,12 @@ These parts are optional:
 | `internal/server/admin.go` | Token-protected pprof and expvar on a separate port, off by default. |
 | `internal/modules/widget` | The reference resource. Remove it once you have your own. |
 
-To remove one, delete its package or file and its migrations, then fix what no
-longer compiles: `cmd/api`, `sqlc.yaml`, and the tests in `internal/server`
-and `cmd/forge` that reference it (`grep -rn` finds them). Resources generated
+To remove one, delete its package or file and its migrations. For the widget,
+also remove its operations and schemas from `api/openapi.yaml` and its grants
+from `internal/auth/principal.go`. Run `go run ./cmd/dev generate`, then fix
+what no longer compiles: `cmd/api`, `sqlc.yaml`, and the tests in
+`internal/server`, `cmd/migrate` and `cmd/forge` that reference it
+(`grep -rn` finds them). Resources generated
 afterwards no longer use the outbox or idempotency.
 
 Production mode requires `FORGE_AUTH_ISSUER`, `FORGE_AUTH_AUDIENCE`, and

@@ -6,8 +6,8 @@ go run ./cmd/forge add resource Note
 
 The generator adds `internal/modules/note`, a migration, SQL registration,
 OpenAPI operations, tests, and composition wiring, then runs
-`go run ./cmd/dev generate`. List, create, get, update, and delete use the same
-contract and pagination conventions as the API. Add `-dry-run` to inspect the
+`go run ./cmd/dev generate`. List, create, get, update, and delete follow the
+widget's contract and pagination conventions. Add `-dry-run` to inspect the
 planned files before writing them, or `-no-generate` to add several resources
 before generating once. Names must be ASCII; `main`, `internal`, and `testdata`
 are rejected.

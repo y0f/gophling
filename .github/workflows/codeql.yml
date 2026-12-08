@@ -13,6 +13,9 @@ permissions:
 
 jobs:
   analyze:
+    # Uploading results from a private repository needs GitHub Code Security;
+    # a skipped required check still passes.
+    if: github.event.repository.private == false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

@@ -36,8 +36,7 @@ linters:
           - gosec
         text: "G703:"
       # /forge:scaffold
-      # Doc comments are present where they add value; do not require one on
-      # every exported identifier (avoids comment noise).
+      # Doc comments are optional on exported identifiers.
       - linters:
           - revive
         text: "exported:"

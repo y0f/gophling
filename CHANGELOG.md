@@ -17,8 +17,8 @@
 ### Changed
 
 - `forge new` replaces the interactive `forge init` component picker. Every
-  project now keeps the outbox, idempotency keys, the admin listener, and the
-  release pipeline (`.github/workflows/release.yml`, `.goreleaser.yaml`),
+  project now keeps the outbox, idempotency keys, OTLP tracing, the admin
+  listener, and the release pipeline (`.github/workflows/release.yml`, `.goreleaser.yaml`),
   formerly opt-in with `-with release`; the README lists what to delete to
   drop an optional part. `forge init`, `-with`, `-drop`, and `init -recover`
   are gone, along with the `forge:begin`/`forge:end` markers.
@@ -35,6 +35,20 @@
 - The release workflow publishes GoReleaser's draft directly; the Python
   verification step is gone. Releases no longer include a `forge` binary;
   `go run github.com/y0f/gophling/v2/cmd/forge@<version>` still works.
+- Breaking: configuration rejects out-of-range ports, `FORGE_DB_MIN_CONNS`
+  above `FORGE_DB_MAX_CONNS`, negative timeouts, and a zero
+  `FORGE_HTTP_READ_HEADER_TIMEOUT` or `FORGE_HTTP_SHUTDOWN_TIMEOUT`.
+- `/docs` pins its Scalar script with Subresource Integrity and sends a
+  Content-Security-Policy.
+- Preflights are rate limited, a 429 carries CORS headers, and `Vary: Origin`
+  is sent whenever CORS is on.
+- When every forwarding hop is trusted, the leftmost `X-Forwarded-For` address
+  is the client.
+- The admin listener fails startup when it cannot bind.
+- `go run ./cmd/dev migrate` accepts only `up`, `down`, `status`, and
+  `version`.
+- CI: the `generated-api` job is now `generator`; update required checks that
+  name it.
 - golangci-lint is pinned in its own module, `tools/lint/go.mod`, so another
   tool's upgrade cannot move the analyzers it pins.
 

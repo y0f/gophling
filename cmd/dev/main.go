@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-var toolNames = []string{"golangci-lint", "oapi-codegen", "sqlc", "goimports", "govulncheck"}
+var toolNames = []string{"golangci-lint", "oapi-codegen", "sqlc", "govulncheck"}
 
 // Each tool module builds separately, so one tool's upgrade cannot move another's pins.
 var toolModules = []string{"tools", "tools/lint"}

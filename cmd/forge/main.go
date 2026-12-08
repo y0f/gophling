@@ -166,7 +166,7 @@ Next steps:
 %s  1. Grant %q to the roles that may write in internal/auth/principal.go,
      or issue a token carrying that scope. Writes remain denied otherwise.
   2. go run ./cmd/dev check
-Migrations apply automatically in integration tests; go run ./cmd/dev migrate applies them to the dev DB (reads .env).
+Migrations apply automatically in integration tests; go run ./cmd/dev migrate applies them to the database in .env.
 `, res.Table, status, generate, res.Table+":write")
 }
 
