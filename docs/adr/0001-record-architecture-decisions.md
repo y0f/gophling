@@ -21,4 +21,4 @@ record. The format is Michael Nygard's: context, decision, consequences.
 ## Consequences
 
 Decisions are discoverable and dated. Reversing one means writing a new ADR that
-supersedes it, which keeps the history honest.
+supersedes it, and the old record stays readable.

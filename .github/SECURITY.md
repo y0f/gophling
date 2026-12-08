@@ -7,8 +7,10 @@ then **Report a vulnerability**. If that option is unavailable, use a private
 contact explicitly provided by the maintainer. Do not put vulnerability details
 in a public issue.
 
-Include reproduction steps and the affected version. You can expect an
-acknowledgement within a few days.
+Include reproduction steps and the affected version.
+<!-- forge:scaffold -->
+You can expect an acknowledgement within a few days.
+<!-- /forge:scaffold -->
 
 ## Built-in safeguards
 

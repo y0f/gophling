@@ -40,7 +40,7 @@ Run `go run ./cmd/dev bootstrap` during environment setup; it also downloads
 the module dependencies. Cache Go's module and build directories between
 sessions.
 
-Without Docker, set `FORGE_TEST_DATABASE_URL` to a dedicated Postgres test
+Without Docker, set `FORGE_TEST_DATABASE_URL` to a dedicated PostgreSQL test
 server whose user may create databases; the tests create and drop their own.
 Never point it at a database with data you need. Keep the credentials in the
 environment's secret settings. With neither available, report integration

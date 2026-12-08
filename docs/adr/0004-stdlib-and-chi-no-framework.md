@@ -15,7 +15,8 @@ staying `http.Handler`-compatible.
 
 ## Decision
 
-Handlers are standard `http.Handler` functions. Routing uses chi, kept behind the
+Handlers are methods of the generated server interface that take
+`http.ResponseWriter` and `*http.Request`. Routing uses chi, kept behind the
 generated server interface. There is no framework-specific context. The OpenAPI
 validator and all middleware are plain `func(http.Handler) http.Handler`.
 
@@ -23,5 +24,4 @@ validator and all middleware are plain `func(http.Handler) http.Handler`.
 
 The code stays portable and any net/http middleware works without adapters. The
 trade-off is that some conveniences a batteries-included framework provides are
-written explicitly here, which we consider worthwhile for a foundation others
-build on.
+written explicitly here. This is a deliberate trade-off.

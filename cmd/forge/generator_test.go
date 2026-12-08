@@ -15,8 +15,8 @@ import (
 )
 
 // TestGeneratedProjects runs the user journey on a copy of this working tree.
-// In the scaffold it first runs forge new on that copy; in a project the copy
-// is the project. It then adds many resources and runs the checks and the
+// It first runs forge new when that command exists; otherwise the copy is the
+// project. It then adds many resources and runs the checks and the
 // integration tests. Run with -tags generator and Docker or
 // FORGE_TEST_DATABASE_URL; tool bootstrap may download the pinned toolchain.
 func TestGeneratedProjects(t *testing.T) {

@@ -1,6 +1,10 @@
 -- +goose NO TRANSACTION
--- Index in list order, built CONCURRENTLY beside the old one and swapped in by
--- name. The sequence can be re-run after a failure that left an invalid index.
+-- Matches the list order (newest first, id as the tie-breaker), so a page is
+-- read from the index instead of sorting the whole table. widgets already
+-- holds data on an upgrade, so the replacement index is built CONCURRENTLY
+-- next to the old one and swapped in by name; reads and writes keep flowing.
+-- Each statement is idempotent, so a run that failed half-way (which can leave
+-- an INVALID widgets_created_at_new_idx behind) can simply be re-run.
 
 -- +goose Up
 DROP INDEX CONCURRENTLY IF EXISTS widgets_created_at_new_idx;
