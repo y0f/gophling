@@ -4,15 +4,28 @@
 
 ### Changed
 
-- golangci-lint is pinned in its own module, `tools/lint/go.mod`, instead of
-  sharing `tools/go.mod` with the generators. In the shared module, Go's
-  version selection let one tool's upgrade move another's dependencies: hugo
-  0.170.0 (pulled in by air) raised `github.com/gobwas/glob` to v1.1.0, which
-  depguard does not build against, so every job that built the linter failed.
-  Bootstrap, `task vuln`, `task tidy`, CI and dependabot cover both modules.
-- hugo, used by air for file watching, moves to 0.170.0 for its published
-  advisories. `tools/go.mod` now needs Go 1.27; the application module keeps
-  Go 1.26.11 as its minimum.
+- `forge new <dir> -module <path>` replaces the interactive `forge init`
+  component picker. It copies the scaffold at the release it was run at,
+  renames the module, and starts a fresh repository. Every project now keeps
+  the outbox, idempotency keys, tracing, and the admin listener; the README
+  lists what to delete to drop one. `forge init`, `-with`, `-drop`, and
+  `init -recover` are gone, along with the `forge:begin`/`forge:end` markers.
+- `go run ./cmd/dev` is the only task runner. Task and air are no longer
+  installed. `go run ./cmd/dev run` and `go run ./cmd/dev migrate` load `.env`;
+  use `docker compose -f deployments/docker-compose.yml` for the local stack.
+- The release workflow publishes GoReleaser's draft directly; the Python
+  verification step is gone. Releases no longer include a `forge` binary;
+  `go run github.com/y0f/gophling/v2/cmd/forge@<version>` still works.
+- golangci-lint is pinned in its own module, `tools/lint/go.mod`, so another
+  tool's upgrade cannot move the analyzers it pins.
+
+### Removed
+
+- The OpenTelemetry Collector, Tempo, Prometheus, and Grafana Compose profile.
+  Tracing still exports to any collector named by `FORGE_OTEL_OTLP_ENDPOINT`.
+- The agent evaluation harness and results, the documentation site and demo
+  recordings, `GEMINI.md`, the Copilot instruction and setup files, and the
+  parallel worktree guide (now a short section in `AGENTS.md`).
 
 ## v2.1.1
 

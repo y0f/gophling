@@ -42,9 +42,7 @@ func newTestServer(t *testing.T) (*httptest.Server, string, *auth.DevIssuer) {
 	}
 
 	handler := widget.NewHandler(widget.NewService(widget.NewRepository(pool)))
-	//forge:begin idempotency
 	handler.EnableIdempotency(idempotency.NewStore(pool, time.Hour))
-	//forge:end idempotency
 	router, err := server.NewRouter(server.RouterDeps{
 		Logger:        logger,
 		Telemetry:     telemetry,

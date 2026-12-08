@@ -21,12 +21,11 @@ import (
 	"time"
 )
 
-var toolNames = []string{"air", "task", "golangci-lint", "oapi-codegen", "sqlc", "goimports", "govulncheck"}
+var toolNames = []string{"golangci-lint", "oapi-codegen", "sqlc", "goimports", "govulncheck"}
 
 // toolModules are built separately so one tool's dependency upgrade cannot
 // break another tool's build. golangci-lint has its own module because it pins
-// hundreds of analyzers to exact versions; sharing a module let an unrelated
-// tool's upgrade (hugo, through air) move one of them and break the linter.
+// hundreds of analyzers to exact versions.
 var toolModules = []string{"tools", "tools/lint"}
 
 func main() {
@@ -38,7 +37,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: go run ./cmd/dev bootstrap|doctor|fmt|generate|generate-check|check|ci")
+		return errors.New("usage: go run ./cmd/dev bootstrap|doctor|fmt|generate|generate-check|check|ci|run|migrate")
 	}
 	if _, err := os.Stat("tools/go.mod"); err != nil {
 		return errors.New("run from the project root (tools/go.mod not found)")
@@ -51,6 +50,13 @@ func run(args []string) error {
 			return err
 		}
 		return execute(nil, fmtCommand(args[1:])...)
+	case "run":
+		return withDotEnv(append([]string{"go", "run", "./cmd/api"}, args[1:]...))
+	case "migrate":
+		if len(args) == 1 {
+			args = append(args, "up")
+		}
+		return withDotEnv(append([]string{"go", "run", "./cmd/migrate"}, args[1:]...))
 	}
 	if len(args) != 1 {
 		return fmt.Errorf("%s takes no arguments", args[0])
@@ -404,12 +410,8 @@ func fullChecks() error {
 	for _, command := range append(commands, [][]string{
 		{"go", "test", "-race", "-shuffle=on", "./..."},
 		{"go", "test", "-tags", "integration", "-race", "-count=1", "./..."},
-		//forge:begin example
 		{"go", "test", "-tags", "e2e", "-count=1", "-timeout", "15m", "./cmd/api"},
-		//forge:end example
-		//forge:begin init
 		{"go", "test", "-tags", "generator", "-count=1", "./cmd/forge"},
-		//forge:end init
 		{"docker", "compose", "-f", "deployments/docker-compose.yml", "--profile", "*", "config", "--quiet"},
 		{"docker", "compose", "-f", "deployments/docker-compose.yml", "--profile", "*", "pull", "--quiet"},
 		{"docker", "build", "-f", "deployments/Dockerfile", "-t", "gophling:check", "."},
@@ -507,6 +509,53 @@ func probe(argv ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return exec.CommandContext(ctx, argv[0], argv[1:]...).Run() //#nosec G204 G702 -- fixed diagnostic commands
+}
+
+// withDotEnv runs argv with the variables from .env, if it exists. Variables
+// already set in the environment win, so FORGE_X=y go run ./cmd/dev run works.
+func withDotEnv(argv []string) error {
+	src, err := os.ReadFile(".env")
+	if errors.Is(err, fs.ErrNotExist) {
+		return execute(nil, argv...)
+	}
+	if err != nil {
+		return err
+	}
+	env, err := parseDotEnv(string(src))
+	if err != nil {
+		return err
+	}
+	var missing []string
+	for _, kv := range env {
+		key, _, _ := strings.Cut(kv, "=")
+		if _, set := os.LookupEnv(key); !set {
+			missing = append(missing, kv)
+		}
+	}
+	return execute(missing, argv...)
+}
+
+// parseDotEnv reads KEY=VALUE lines, skipping blanks and # comments. A value
+// may be wrapped in matching single or double quotes; there is no expansion.
+func parseDotEnv(src string) ([]string, error) {
+	var env []string
+	for i, line := range strings.Split(src, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, value, ok := strings.Cut(strings.TrimPrefix(line, "export "), "=")
+		key = strings.TrimSpace(key)
+		if !ok || key == "" || strings.ContainsAny(key, " \t") {
+			return nil, fmt.Errorf(".env line %d: want KEY=VALUE", i+1)
+		}
+		value = strings.TrimSpace(value)
+		if n := len(value); n >= 2 && (value[0] == '"' || value[0] == '\'') && value[n-1] == value[0] {
+			value = value[1 : n-1]
+		}
+		env = append(env, key+"="+value)
+	}
+	return env, nil
 }
 
 func execute(env []string, argv ...string) error {

@@ -10,7 +10,7 @@ jobs:
   auto-merge:
     # Patch and minor updates merge on their own once the required checks
     # pass. Majors, and anything CI rejects, stay open for a maintainer.
-    # `forge init` removes this workflow: it needs the repository's
+    # `forge new` removes this workflow: it needs the repository's
     # "Allow auto-merge" setting and required status checks, which a new
     # project has not chosen yet.
     if: github.event.pull_request.user.login == 'dependabot[bot]'

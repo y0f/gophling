@@ -401,3 +401,19 @@ func TestDoctorChecksTheProjectGoMinimum(t *testing.T) {
 		}
 	}
 }
+
+func TestParseDotEnv(t *testing.T) {
+	got, err := parseDotEnv("# comment\n\nFORGE_ENV=development\nexport A = 'x y'\nB=\"q\"\nC=\r\nD=a=b\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"FORGE_ENV=development", "A=x y", "B=q", "C=", "D=a=b"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	for _, bad := range []string{"NOEQUALS", "=value", "A B=c"} {
+		if _, err := parseDotEnv(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

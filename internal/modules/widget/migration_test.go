@@ -13,8 +13,6 @@ import (
 // migration must not lock the table for the length of an index build: it runs
 // outside a transaction and builds and drops indexes CONCURRENTLY.
 func TestListIndexMigrationDoesNotBlockWrites(t *testing.T) {
-	// forge init renumbers migrations when it drops a slice, so match the name
-	// after the version prefix.
 	names, err := fs.Glob(migrations.FS, "*_widgets_list_index.sql")
 	if err != nil || len(names) != 1 {
 		t.Fatalf("list-index migration: found %v (%v), want exactly one", names, err)

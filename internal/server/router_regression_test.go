@@ -69,8 +69,6 @@ func TestHostHeaderDoesNotCreateMetricSeries(t *testing.T) {
 	}
 }
 
-//forge:begin example
-
 func TestDefaultedFieldsRejectExplicitNull(t *testing.T) {
 	router, token := regressionRouter(t, 1<<20)
 	for _, path := range []struct{ method, path string }{
@@ -124,10 +122,6 @@ func TestChunkedOversizeNonJSONBodyIs413(t *testing.T) {
 	}
 }
 
-//forge:end example
-
-//forge:begin example
-
 // Every 401 carries a Bearer challenge (RFC 9110 15.5.2, RFC 6750 section 3).
 func TestUnauthorizedHasWWWAuthenticate(t *testing.T) {
 	router, _ := regressionRouter(t, 1<<20)
@@ -141,8 +135,6 @@ func TestUnauthorizedHasWWWAuthenticate(t *testing.T) {
 		t.Fatal("401 response has no WWW-Authenticate header")
 	}
 }
-
-//forge:end example
 
 // Rotating the interface ID within one IPv6 /64 must not yield fresh buckets.
 func TestRateLimitGroupsIPv6By64(t *testing.T) {
@@ -182,11 +174,9 @@ func TestCORSExposesResponseHeaders(t *testing.T) {
 	if !strings.Contains(exp, "Location") {
 		t.Fatalf("Access-Control-Expose-Headers = %q; browser cannot read Location", exp)
 	}
-	//forge:begin idempotency
 	if !strings.Contains(exp, "Idempotency-Replayed") {
 		t.Fatalf("Access-Control-Expose-Headers = %q; browser cannot read Idempotency-Replayed", exp)
 	}
-	//forge:end idempotency
 }
 
 // A panic after the response started aborts the connection instead of
@@ -211,8 +201,6 @@ func TestRecovererAbortsStartedResponse(t *testing.T) {
 	t.Fatalf("panicking handler produced a complete response: status=%d body=%q", resp.StatusCode, string(b))
 }
 
-//forge:begin example
-
 // Validator problem details stay one line, without the schema/value dump.
 func TestValidatorDetailHasNoSchemaDump(t *testing.T) {
 	router, _ := regressionRouter(t, 1<<20)
@@ -225,5 +213,3 @@ func TestValidatorDetailHasNoSchemaDump(t *testing.T) {
 		t.Fatalf("problem detail contains an embedded schema dump: %s", rec.Body.String())
 	}
 }
-
-//forge:end example

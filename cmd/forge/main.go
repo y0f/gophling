@@ -11,6 +11,7 @@
 //	forge add resource <Name>
 //
 // add resource runs `go run ./cmd/dev generate` unless -no-generate is given.
+// The scaffold also has `forge new`, which creates a project from it.
 package main
 
 import (
@@ -29,12 +30,15 @@ import (
 //go:embed templates/*.tmpl
 var templateFS embed.FS
 
-// moduleName is the scaffold's own module path. forge init rewrites it in the
+// moduleName is the scaffold's own module path. forge new rewrites it in the
 // project's source; add resource reads the real path from go.mod instead, so a
 // forge binary built elsewhere still writes the project's own import paths.
 const moduleName = "github.com/y0f/gophling/v2"
 
 var usage = "usage: forge add resource <Name> [-dry-run] [-no-generate]"
+
+// commands holds subcommands other than add resource; new.go registers new.
+var commands = map[string]func([]string) error{}
 
 type resource struct {
 	Pascal string
@@ -57,16 +61,11 @@ func main() {
 }
 
 func run(args []string) error {
-	//forge:begin init
 	if len(args) > 0 {
-		switch args[0] {
-		case "init":
-			return runInit(args[1:])
-		case "new":
-			return runNew(args[1:])
+		if command, ok := commands[args[0]]; ok {
+			return command(args[1:])
 		}
 	}
-	//forge:end init
 	if len(args) < 3 || args[0] != "add" || args[1] != "resource" {
 		return errors.New(usage)
 	}
@@ -173,14 +172,16 @@ Next steps:
 %s  1. Grant %q to the roles that may write in internal/auth/principal.go,
      or issue a token carrying that scope. Writes remain denied otherwise.
   2. go run ./cmd/dev check
-Migrations apply automatically in integration tests; ./bin/task migrate applies them to the dev DB (reads FORGE_DB_URL from .env).
+Migrations apply automatically in integration tests; go run ./cmd/dev migrate applies them to the dev DB (reads .env).
 `, res.Table, status, generate, res.Table+":write")
 }
 
-// projectModule returns the module path declared in ./go.mod, falling back to
-// moduleName when there is no readable module directive.
-func projectModule() string {
-	src, err := os.ReadFile("go.mod")
+func projectModule() string { return projectModuleAt(".") }
+
+// projectModuleAt returns the module path declared in dir/go.mod, falling back
+// to moduleName when there is no readable module directive.
+func projectModuleAt(dir string) string {
+	src, err := os.ReadFile(filepath.Join(dir, "go.mod")) //#nosec G304 G703 -- the go.mod of the project being generated into
 	if err != nil {
 		return moduleName
 	}

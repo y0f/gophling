@@ -223,7 +223,7 @@ func addComposition(src string, res resource) (string, error) {
 		}
 		src = strings.Replace(src, item.marker, item.value+item.marker, 1)
 	}
-	// A minimal initialized project has no handlers and goimports removes
+	// A project without resources has no handlers, and goimports removes
 	// net/http. Restore it when adding the first resource.
 	if !strings.Contains(src, "\"net/http\"") {
 		src = strings.Replace(src, "import (", "import (\n\"net/http\"\n", 1)

@@ -19,9 +19,7 @@ func TestMigrateIgnoresUnrelatedConfig(t *testing.T) {
 		env  map[string]string
 	}{
 		{"production without auth", map[string]string{"FORGE_ENV": "production"}},
-		//forge:begin admin
 		{"admin enabled without token", map[string]string{"FORGE_ADMIN_ENABLED": "true"}},
-		//forge:end admin
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -93,7 +91,7 @@ func normIdent(s string) string {
 
 // releasedMigrations already ran on deployed databases and cannot change, so
 // the guard below leaves them alone. They are keyed by the name after the
-// version prefix, which forge init renumbers when it drops a slice.
+// version prefix.
 var releasedMigrations = map[string]bool{
 	"widgets.sql":     true,
 	"outbox.sql":      true,
