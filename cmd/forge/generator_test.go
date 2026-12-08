@@ -43,6 +43,20 @@ func TestGeneratedProjects(t *testing.T) {
 	for _, resource := range []string{"Order", "Category", "Api", "Http", "Idempotency", "Store", "AuditTest", "InvoiceLinux", "Reference", "Value", strings.Repeat("A", 53)} {
 		generatorCommand(t, dir, "go", "run", "./cmd/forge", "add", "resource", resource, "-no-generate")
 	}
+	// Projects may delete internal/outbox and internal/idempotency, and forge
+	// then generates without them. Generate those variants here, so the
+	// checks below compile them and the journey exercises them.
+	t.Chdir(dir)
+	for _, variant := range []struct {
+		name                string
+		outbox, idempotency bool
+	}{{"Note", false, false}, {"Ticket", false, true}, {"Label", true, false}} {
+		res := newResource(variant.name)
+		res.Outbox, res.Idempotency = variant.outbox, variant.idempotency
+		if err := addResource(res, false); err != nil {
+			t.Fatalf("add %s: %v", variant.name, err)
+		}
+	}
 	generatorCommand(t, dir, "go", "run", "./cmd/dev", "generate")
 	idempotent := hasPackageSources(filepath.Join(dir, "internal", "idempotency"))
 	grader, err := render("journey_test.go.tmpl", resource{Module: module, Idempotency: idempotent})

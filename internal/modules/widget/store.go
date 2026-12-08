@@ -64,7 +64,7 @@ func (r *pgRepository) insert(ctx context.Context, tx pgx.Tx, in Input) (db.Widg
 // enqueueWidgetEvent records an event in the change's transaction. It
 // carries the API shape, so subscribers see what API clients see.
 func enqueueWidgetEvent(ctx context.Context, tx pgx.Tx, eventType string, v db.Widget) error {
-	payload, err := json.Marshal(toAPIWidget(v))
+	payload, err := json.Marshal(toResponse(v))
 	if err != nil {
 		return err
 	}

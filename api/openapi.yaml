@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: Forge API
+  title: API
   version: 0.1.0
   description: |
     The spec is the source of truth: server interfaces and models are generated
@@ -13,7 +13,7 @@ servers:
   - url: /
 tags:
   - name: widgets
-    description: Example resource demonstrating a full vertical slice.
+    description: The example resource. forge add resource generates new resources in the same shape.
 paths:
   /v1/widgets:
     get:
@@ -36,13 +36,14 @@ paths:
       tags: [widgets]
       summary: Create a widget
       operationId: createWidget
+      description: >-
+        Requires the widgets:write permission. Send an
+        Idempotency-Key header (up to 255 bytes) to make the request safe to
+        retry. A retry with the same key and body replays the stored response
+        with `Idempotency-Replayed: true`; reusing the key for a different body
+        is a 409.
       security:
         - bearerAuth: []
-      description: |
-        Send an Idempotency-Key header (up to 255 bytes) to make the
-        request safe to retry. A retry with the same key and body replays the
-        stored response with `Idempotency-Replayed: true`; reusing the key for a
-        different body is a 409. Only this operation honors the header.
       requestBody:
         required: true
         content:
@@ -76,7 +77,7 @@ paths:
       - $ref: "#/components/parameters/WidgetID"
     get:
       tags: [widgets]
-      summary: Get a widget by ID
+      summary: Get a widget
       operationId: getWidget
       responses:
         "200":
@@ -91,6 +92,7 @@ paths:
       tags: [widgets]
       summary: Replace a widget
       operationId: updateWidget
+      description: Requires the widgets:write permission.
       security:
         - bearerAuth: []
       requestBody:
@@ -112,6 +114,7 @@ paths:
       tags: [widgets]
       summary: Delete a widget
       operationId: deleteWidget
+      description: Requires the widgets:write permission.
       security:
         - bearerAuth: []
       responses:

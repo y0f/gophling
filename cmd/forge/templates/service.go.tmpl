@@ -23,6 +23,13 @@ func NewService(repo Repository) *Service {
 	return &Service{repo: repo}
 }
 
+func (*Service) authorizeWrite(actor auth.Principal) error {
+	if !actor.HasPermission(PermissionWrite) {
+		return ErrForbidden
+	}
+	return nil
+}
+
 func (s *Service) Create(ctx context.Context, actor auth.Principal, in Input) (db.{{.Pascal}}, error) {
 	if err := s.authorizeWrite(actor); err != nil {
 		return db.{{.Pascal}}{}, err
@@ -41,13 +48,6 @@ func (s *Service) List(ctx context.Context, limit, offset int32) ([]db.{{.Pascal
 	return s.repo.List(ctx, limit, offset)
 }
 
-func (s *Service) Delete(ctx context.Context, actor auth.Principal, id uuid.UUID) error {
-	if err := s.authorizeWrite(actor); err != nil {
-		return err
-	}
-	return s.repo.Delete(ctx, id)
-}
-
 func (s *Service) Update(ctx context.Context, actor auth.Principal, id uuid.UUID, in Input) (db.{{.Pascal}}, error) {
 	if err := s.authorizeWrite(actor); err != nil {
 		return db.{{.Pascal}}{}, err
@@ -58,9 +58,9 @@ func (s *Service) Update(ctx context.Context, actor auth.Principal, id uuid.UUID
 	return s.repo.Update(ctx, id, in)
 }
 
-func (*Service) authorizeWrite(actor auth.Principal) error {
-	if !actor.HasPermission(PermissionWrite) {
-		return ErrForbidden
+func (s *Service) Delete(ctx context.Context, actor auth.Principal, id uuid.UUID) error {
+	if err := s.authorizeWrite(actor); err != nil {
+		return err
 	}
-	return nil
+	return s.repo.Delete(ctx, id)
 }

@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"flag"
@@ -12,11 +13,13 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path"
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -61,10 +64,14 @@ func runNew(args []string) error {
 	if strings.HasPrefix(*ref, "-") || strings.ContainsAny(*ref, "\x00\r\n") {
 		return errors.New("invalid -ref")
 	}
-	return newProject(args[0], *module, *ref, *source)
+	// Ctrl+C cancels the git commands instead of ending forge, so the staging
+	// directory is still removed.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return newProject(ctx, args[0], *module, *ref, *source)
 }
 
-func newProject(dir, module, ref, source string) (err error) {
+func newProject(ctx context.Context, dir, module, ref, source string) (err error) {
 	dest, err := filepath.Abs(dir)
 	if err != nil {
 		return err
@@ -84,10 +91,10 @@ func newProject(dir, module, ref, source string) (err error) {
 	defer func() { err = errors.Join(err, os.RemoveAll(stage)) }()
 	project := filepath.Join(stage, "project")
 
-	if err := clone(source, ref, project); err != nil {
+	if err := clone(ctx, source, ref, project); err != nil {
 		return err
 	}
-	revision, err := gitOutput(project, "rev-parse", "--short=12", "HEAD")
+	revision, err := gitOutput(ctx, project, "rev-parse", "--short=12", "HEAD")
 	if err != nil {
 		return err
 	}
@@ -97,10 +104,10 @@ func newProject(dir, module, ref, source string) (err error) {
 	if err := rewriteProject(project, module, time.Now().Year()); err != nil {
 		return err
 	}
-	if err := git(project, "init", "--quiet"); err != nil {
+	if err := git(ctx, project, "init", "--quiet"); err != nil {
 		return err
 	}
-	if err := git(project, "add", "--all"); err != nil {
+	if err := git(ctx, project, "add", "--all"); err != nil {
 		return err
 	}
 	// Checked again: something may have taken the name while we worked.
@@ -136,17 +143,17 @@ var releaseTagRe = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)
 // clone fetches only the release when ref is a release tag. Any other ref, a
 // commit or an expression such as HEAD~1, needs the history, so it clones in
 // full and checks out afterwards.
-func clone(source, ref, dir string) error {
+func clone(ctx context.Context, source, ref, dir string) error {
 	if releaseTagRe.MatchString(ref) {
-		return git("", "clone", "--quiet", "--depth", "1", "--branch", ref, "--", source, dir)
+		return git(ctx, "", "clone", "--quiet", "--depth", "1", "--branch", ref, "--", source, dir)
 	}
-	if err := git("", "clone", "--quiet", "--", source, dir); err != nil {
+	if err := git(ctx, "", "clone", "--quiet", "--", source, dir); err != nil {
 		return err
 	}
 	if ref == "" {
 		return nil
 	}
-	return git(dir, "checkout", "--quiet", "--detach", ref)
+	return git(ctx, dir, "checkout", "--quiet", "--detach", ref)
 }
 
 // rewriteProject turns a scaffold checkout in dir into a project for module.
@@ -260,9 +267,11 @@ func validateModule(module string) error {
 	if !modulePathRe.MatchString(module) {
 		return errors.New("-module must look like host.tld/owner/name")
 	}
+	// The rules of golang.org/x/mod/module.CheckPath that the pattern leaves
+	// out: no element starts or ends with a dot or is a Windows device name.
 	elems := strings.Split(module, "/")
 	for _, elem := range elems[1:] {
-		if strings.Trim(elem, ".") == "" || strings.HasSuffix(elem, ".") {
+		if strings.HasPrefix(elem, ".") || strings.HasSuffix(elem, ".") || windowsDeviceName(elem) {
 			return fmt.Errorf("-module has an invalid path element %q", elem)
 		}
 	}
@@ -270,6 +279,17 @@ func validateModule(module string) error {
 		return errors.New("-module may end in a major version only from v2 on")
 	}
 	return nil
+}
+
+// windowsDeviceName reports whether elem, up to its first dot, is a name
+// Windows reserves for a device, such as con or com1.
+func windowsDeviceName(elem string) bool {
+	name, _, _ := strings.Cut(strings.ToLower(elem), ".")
+	switch name {
+	case "con", "prn", "aux", "nul":
+		return true
+	}
+	return len(name) == 4 && (strings.HasPrefix(name, "com") || strings.HasPrefix(name, "lpt")) && name[3] >= '1' && name[3] <= '9'
 }
 
 // unversionedModule drops a major-version suffix: example.com/a/app/v2 is app.
@@ -304,8 +324,8 @@ func versionRef(version string) string {
 	return version
 }
 
-func git(dir string, args ...string) error {
-	cmd := exec.Command("git", args...) //#nosec G204 G702 -- git without a shell; the source and ref are user input by design
+func git(ctx context.Context, dir string, args ...string) error {
+	cmd := exec.CommandContext(ctx, "git", args...) //#nosec G204 G702 -- git without a shell; the source and ref are user input by design
 	cmd.Dir = dir
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -314,8 +334,8 @@ func git(dir string, args ...string) error {
 	return nil
 }
 
-func gitOutput(dir string, args ...string) (string, error) {
-	cmd := exec.Command("git", args...) //#nosec G204 -- fixed git operations
+func gitOutput(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...) //#nosec G204 -- fixed git operations
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
