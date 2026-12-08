@@ -48,9 +48,9 @@ updates:
       docker:
         patterns: ["*"]
   # The docker ecosystem only reads Dockerfiles, so the images in
-  # docker-compose.yml went unmaintained. They need their own ecosystem.
+  # compose.yaml went unmaintained. They need their own ecosystem.
   - package-ecosystem: docker-compose
-    directory: "/deployments"
+    directory: "/"
     schedule:
       interval: weekly
       day: monday

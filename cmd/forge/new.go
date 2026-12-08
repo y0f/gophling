@@ -151,7 +151,7 @@ func rewriteProject(dir, module string, year int) (err error) {
 		}
 		out := stripScaffoldBlocks(string(src))
 		switch name {
-		case "deployments/docker-compose.yml":
+		case "compose.yaml":
 			out = composeName.ReplaceAllString(out, "${1}"+composeProjectName(module))
 		case "LICENSE":
 			out = addCopyright(out, module, year)
