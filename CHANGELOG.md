@@ -83,8 +83,8 @@
   that name any of them or `docker-e2e`.
 - Generated resources return input errors as `invalid <resource>: <detail>`,
   as the widget does, so the 400 detail names the field at fault.
-- `go run ./cmd/dev generate` runs sqlc for the `queries` entries in
-  `sqlc.yaml` and removes `internal/gen/db` when none are left.
+- `go run ./cmd/dev generate` removes `internal/gen/db` when the project has no
+  query files left, instead of keeping stale code.
 - `go run ./cmd/dev ci` runs integration packages two at a time.
 - golangci-lint is pinned in its own module, `tools/lint/go.mod`, so another
   tool's upgrade cannot move the analyzers it pins.

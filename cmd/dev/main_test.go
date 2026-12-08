@@ -347,24 +347,21 @@ func TestGenerateRejectsConflictingBranchMigrationsBeforeRunningTools(t *testing
 	}
 }
 
-func TestSQLCQueries(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "sqlc.yaml")
-	writeFixture(t, path, "version: \"2\"\r\nsql:\n  - engine: postgresql\n    schema: migrations\n    queries:\n      # comment\n      - internal/modules/billing/invoice/queries.sql\n      - \"internal/outbox/queries.sql\"\n    gen:\n      go:\n        out: internal/gen/db\n  - queries: extra.sql\n")
-	got, err := sqlcQueries(path)
-	if err != nil {
-		t.Fatal(err)
+func TestNeedsSQLC(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if need, err := needsSQLC(); err != nil || need {
+		t.Fatalf("no sqlc config: %v, %v", need, err)
 	}
-	want := []string{"internal/modules/billing/invoice/queries.sql", "internal/outbox/queries.sql", "extra.sql"}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("got %q, want %q", got, want)
+	writeFixture(t, "sqlc.yml", "version: 2")
+	writeFixture(t, "migrations/00001_init.sql", "-- schema, not a query")
+	writeFixture(t, "internal/gen/db/old.sql", "-- generated output")
+	if need, err := needsSQLC(); err != nil || need {
+		t.Fatalf("migrations and generated files are not queries: %v, %v", need, err)
 	}
-	writeFixture(t, path, "version: \"2\"\nsql:\n  - engine: postgresql\n    queries: []\n")
-	if got, err := sqlcQueries(path); err != nil || len(got) != 0 {
-		t.Fatalf("an empty inline list has no queries: %q, %v", got, err)
-	}
-	if got, err := sqlcQueries(filepath.Join(dir, "missing.yaml")); err != nil || got != nil {
-		t.Fatalf("missing file: %q, %v", got, err)
+	// Any depth and any name counts, as sqlc.yaml may list it.
+	writeFixture(t, "internal/modules/billing/invoice/Queries.SQL", "-- name: X :one")
+	if need, err := needsSQLC(); err != nil || !need {
+		t.Fatalf("a nested query file must run sqlc: %v, %v", need, err)
 	}
 }
 

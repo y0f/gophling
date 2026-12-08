@@ -29,6 +29,11 @@ func TestSQLConfigPreservesExplicitModelNames(t *testing.T) {
 	if _, err := addSQLConfig("version: \"2\"\n", newResource("Order")); err == nil {
 		t.Fatal("invalid sqlc config accepted")
 	}
+	empty := "sql:\n  - engine: postgresql\n    queries: []\n    gen:\n      go:\n        out: internal/gen/db\n"
+	got, err := addSQLConfig(empty, newResource("Order"))
+	if err != nil || !strings.Contains(got, "    queries:\n      - internal/modules/order/queries.sql\n") {
+		t.Fatalf("an empty queries list must take the first resource: %v\n%s", err, got)
+	}
 }
 
 // Generated imports must use the module of the project forge runs in, not the

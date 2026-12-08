@@ -159,6 +159,8 @@ func render(name string, res resource) ([]byte, error) {
 
 func addSQLConfig(src string, res resource) (string, error) {
 	const key = "    queries:\n"
+	// A project emptied of every resource may list its queries as [].
+	src = strings.Replace(src, "    queries: []\n", key, 1)
 	if !strings.Contains(src, key) {
 		return "", fmt.Errorf("%s: no queries list found", sqlcConfig)
 	}

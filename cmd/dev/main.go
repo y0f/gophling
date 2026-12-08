@@ -319,11 +319,11 @@ func generate() error {
 	if err := checkMigrationVersions("migrations"); err != nil {
 		return err
 	}
-	queries, err := sqlcQueries("sqlc.yaml")
+	runSQLC, err := needsSQLC()
 	if err != nil {
 		return err
 	}
-	if len(queries) > 0 {
+	if runSQLC {
 		if err := execute(nil, toolPath("sqlc"), "generate"); err != nil {
 			return err
 		}
@@ -334,42 +334,41 @@ func generate() error {
 	return execute(nil, toolPath("oapi-codegen"), "--config", "api/oapi-codegen.yaml", "api/openapi.yaml")
 }
 
-// sqlcQueries lists the queries entries of sqlc.yaml, the same inputs sqlc
-// reads, so generate runs sqlc exactly when sqlc has something to build.
-func sqlcQueries(path string) ([]string, error) {
-	src, err := os.ReadFile(filepath.Clean(path))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var queries []string
-	keyIndent := -1
-	for _, line := range strings.Split(strings.ReplaceAll(string(src), "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
+// needsSQLC reports whether sqlc has anything to build: a sqlc config and a
+// .sql file outside migrations/ and internal/gen. It errs towards running
+// sqlc, which reports its own errors; only a project with no queries at all
+// skips it.
+func needsSQLC() (bool, error) {
+	config := false
+	for _, name := range []string{"sqlc.yaml", "sqlc.yml", "sqlc.json"} {
+		if _, err := os.Stat(name); err == nil {
+			config = true
 		}
-		indent := len(line) - len(strings.TrimLeft(line, " "))
-		if keyIndent >= 0 && indent <= keyIndent && !strings.HasPrefix(trimmed, "- ") {
-			keyIndent = -1
+	}
+	if !config {
+		return false, nil
+	}
+	found := errors.New("found")
+	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
 		}
-		if key, value, ok := strings.Cut(strings.TrimPrefix(trimmed, "- "), ":"); ok && strings.TrimSpace(key) == "queries" {
-			if value = strings.TrimSpace(value); value == "[]" {
-				continue
-			} else if value != "" {
-				queries = append(queries, strings.Trim(value, `"'`))
-				continue
+		if d.IsDir() {
+			switch filepath.ToSlash(path) {
+			case ".git", "bin", "migrations", "internal/gen", "node_modules", "vendor":
+				return filepath.SkipDir
 			}
-			keyIndent = indent
-			continue
+			return nil
 		}
-		if keyIndent >= 0 && indent > keyIndent && strings.HasPrefix(trimmed, "- ") {
-			queries = append(queries, strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "- ")), `"'`))
+		if strings.EqualFold(filepath.Ext(path), ".sql") {
+			return found
 		}
+		return nil
+	})
+	if errors.Is(err, found) {
+		return true, nil
 	}
-	return queries, nil
+	return false, err
 }
 
 // Separate worktrees may allocate the same next migration number.
