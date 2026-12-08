@@ -40,8 +40,6 @@ func TestTemplatesMatchWidget(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, want := declarations(t, widget), declarations(t, rendered)
-		// The reference module names its API mapper after the resource.
-		got = strings.ReplaceAll(got, "toAPIWidget(", "toResponse(")
 		if got != want {
 			t.Errorf("%s declarations differ from %s:\nwidget:   %q\ntemplate: %q", file, tmpl, got, want)
 		}
@@ -101,4 +99,28 @@ func declarations(t *testing.T, src []byte) string {
 	}
 	sort.Strings(decls)
 	return strings.Join(decls, " ")
+}
+
+// TestPathsTemplateMatchesWidget keeps the generated operations worded like
+// the widget's: rendering the paths template for Widget gives the widget's
+// paths in api/openapi.yaml exactly.
+func TestPathsTemplateMatchesWidget(t *testing.T) {
+	spec, err := os.ReadFile(filepath.Join("..", "..", "api", "openapi.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := strings.ReplaceAll(string(spec), "\r\n", "\n")
+	start, end := strings.Index(src, "  /v1/widgets:\n"), strings.Index(src, "\ncomponents:\n")
+	if start < 0 || end < start {
+		t.Skip("the widget reference module was removed")
+	}
+	res := newResource("Widget")
+	res.Outbox, res.Idempotency = true, true
+	rendered, err := render("paths.yaml.tmpl", res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := src[start : end+1]; got != string(rendered) {
+		t.Errorf("widget paths differ from paths.yaml.tmpl:\nwidget:\n%s\ntemplate:\n%s", got, rendered)
+	}
 }

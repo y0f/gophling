@@ -45,7 +45,7 @@ func (h *Handler) ListWidgets(w http.ResponseWriter, r *http.Request, params api
 		Pagination: api.Pagination{Limit: limit, Offset: offset, Total: total},
 	}
 	for _, item := range items {
-		out.Items = append(out.Items, toAPIWidget(item))
+		out.Items = append(out.Items, toResponse(item))
 	}
 	httpjson.Write(w, http.StatusOK, out)
 }
@@ -78,7 +78,7 @@ func (h *Handler) CreateWidget(w http.ResponseWriter, r *http.Request) {
 
 func writeCreated(w http.ResponseWriter, created db.Widget) {
 	w.Header().Set("Location", "/v1/widgets/"+created.ID.String())
-	httpjson.Write(w, http.StatusCreated, toAPIWidget(created))
+	httpjson.Write(w, http.StatusCreated, toResponse(created))
 }
 
 func (h *Handler) GetWidget(w http.ResponseWriter, r *http.Request, id api.WidgetID) {
@@ -87,7 +87,7 @@ func (h *Handler) GetWidget(w http.ResponseWriter, r *http.Request, id api.Widge
 		h.writeError(w, r, err)
 		return
 	}
-	httpjson.Write(w, http.StatusOK, toAPIWidget(found))
+	httpjson.Write(w, http.StatusOK, toResponse(found))
 }
 
 func (h *Handler) UpdateWidget(w http.ResponseWriter, r *http.Request, id api.WidgetID) {
@@ -104,7 +104,7 @@ func (h *Handler) UpdateWidget(w http.ResponseWriter, r *http.Request, id api.Wi
 		h.writeError(w, r, err)
 		return
 	}
-	httpjson.Write(w, http.StatusOK, toAPIWidget(updated))
+	httpjson.Write(w, http.StatusOK, toResponse(updated))
 }
 
 func (h *Handler) DeleteWidget(w http.ResponseWriter, r *http.Request, id api.WidgetID) {
@@ -130,7 +130,7 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	}
 }
 
-func toAPIWidget(w db.Widget) api.Widget {
+func toResponse(w db.Widget) api.Widget {
 	return api.Widget{
 		Id:          w.ID,
 		Name:        w.Name,

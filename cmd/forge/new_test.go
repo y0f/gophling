@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -118,7 +119,7 @@ func TestAddCopyright(t *testing.T) {
 }
 
 func TestValidateModule(t *testing.T) {
-	for _, ok := range []string{"github.com/you/app", "example.com/a/b/v2", "example.com/a.b"} {
+	for _, ok := range []string{"github.com/you/app", "example.com/a/b/v2", "example.com/a.b", "example.com/a/console", "example.com/a/com0"} {
 		if err := validateModule(ok); err != nil {
 			t.Errorf("%s: %v", ok, err)
 		}
@@ -126,6 +127,8 @@ func TestValidateModule(t *testing.T) {
 	for _, bad := range []string{
 		"", "app", "github.com", "Example.com/a", "example.com/a b",
 		"example.com/a/..", "example.com/./a", "example.com/a.", "example.com/a/v1", "example.com/a/v0",
+		"example.com/.app", "example.com/a/.hidden", "example.com/a/..b", "example.com/a/b./c",
+		"example.com/a/con", "example.com/a/NUL.txt", "example.com/a/com1",
 	} {
 		if validateModule(bad) == nil {
 			t.Errorf("%q accepted", bad)
@@ -178,14 +181,14 @@ func scaffoldRepo(t *testing.T) string {
 		for _, args := range [][]string{
 			{"add", "--all"},
 			{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", tag},
-			{"tag", tag},
+			{"-c", "tag.gpgSign=false", "tag", tag},
 		} {
-			if err := git(source, args...); err != nil {
+			if err := git(t.Context(), source, args...); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
-	if err := git(source, "init", "--quiet"); err != nil {
+	if err := git(t.Context(), source, "init", "--quiet"); err != nil {
 		t.Fatal(err)
 	}
 	commit("# gophling one\n", "v1.0.0")
@@ -197,7 +200,7 @@ func TestNewProject(t *testing.T) {
 	source := scaffoldRepo(t)
 	for ref, readme := range map[string]string{"": "# shop two\n", "v1.0.0": "# shop one\n", "HEAD~1": "# shop one\n"} {
 		dest := filepath.Join(t.TempDir(), "nested", "shop")
-		if err := newProject(dest, "example.com/team/shop", ref, source); err != nil {
+		if err := newProject(t.Context(), dest, "example.com/team/shop", ref, source); err != nil {
 			t.Fatalf("ref %q: %v", ref, err)
 		}
 		got, err := os.ReadFile(filepath.Join(dest, "README.md"))
@@ -208,10 +211,10 @@ func TestNewProject(t *testing.T) {
 			t.Errorf("ref %q: README = %q, want %q", ref, got, readme)
 		}
 		// A fresh repository: files staged, no commits, no scaffold history.
-		if _, err := gitOutput(dest, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
+		if _, err := gitOutput(t.Context(), dest, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
 			t.Errorf("ref %q: the project has commits", ref)
 		}
-		if staged, err := gitOutput(dest, "diff", "--cached", "--name-only"); err != nil || !strings.Contains(staged, "go.mod") {
+		if staged, err := gitOutput(t.Context(), dest, "diff", "--cached", "--name-only"); err != nil || !strings.Contains(staged, "go.mod") {
 			t.Errorf("ref %q: files not staged: %q, %v", ref, staged, err)
 		}
 	}
@@ -224,11 +227,17 @@ func TestNewProjectRefusesExistingAndCleansUp(t *testing.T) {
 	if err := os.Mkdir(existing, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := newProject(existing, "example.com/team/shop", "", source); err == nil {
+	if err := newProject(t.Context(), existing, "example.com/team/shop", "", source); err == nil {
 		t.Fatal("overwrote an existing directory")
 	}
-	if err := newProject(filepath.Join(parent, "shop"), "example.com/team/shop", "no-such-tag", source); err == nil {
+	if err := newProject(t.Context(), filepath.Join(parent, "shop"), "example.com/team/shop", "no-such-tag", source); err == nil {
 		t.Fatal("accepted a missing ref")
+	}
+	// An interrupt cancels the context: git stops and the stage is removed.
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := newProject(cancelled, filepath.Join(parent, "shop"), "example.com/team/shop", "", source); err == nil {
+		t.Fatal("a cancelled run succeeded")
 	}
 	entries, err := os.ReadDir(parent)
 	if err != nil {

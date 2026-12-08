@@ -146,6 +146,7 @@ components:
     Problem: {description: Problem}
   schemas:
     Pagination: {type: object}
+    Problem: {type: object}
 `,
 		"cmd/api/resources.go": `package main
 import (
@@ -533,16 +534,12 @@ func TestGoTemplatesParseForEveryOptionalCombination(t *testing.T) {
 }
 
 // The idempotency branches must render already formatted, without the stray
-// blank lines and import groups an untrimmed {{if}} leaves behind. The
-// idempotent templates are skipped once internal/idempotency is deleted.
+// blank lines and import groups an untrimmed {{if}} leaves behind.
 func TestIdempotencyTemplatesRenderFormatted(t *testing.T) {
 	for _, idempotency := range []bool{false, true} {
 		res := newResource("Order")
 		res.Outbox, res.Idempotency = true, idempotency
 		for _, name := range []string{"handler.go.tmpl", "idempotent.go.tmpl", "idempotent_test.go.tmpl"} {
-			if _, err := fs.Stat(templateFS, "templates/"+name); err != nil {
-				continue
-			}
 			src, err := render(name, res)
 			if err != nil {
 				t.Fatal(err)

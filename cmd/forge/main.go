@@ -268,8 +268,21 @@ func splitWords(s string) []string {
 	return words
 }
 
-// article picks "a" or "an" by the first letter; edit the rare exception by hand.
+// article picks "a" or "an" by how the word starts: by its first letter, with
+// the common exceptions of a vowel spoken as "you" or "won" (user, unit, uuid,
+// euro, one) and a silent h (hour, honest). Edit a rarer exception by hand.
 func article(word string) string {
+	word = strings.ToLower(word)
+	for _, prefix := range []string{"eu", "one", "uni", "us", "uu"} {
+		if strings.HasPrefix(word, prefix) {
+			return "a"
+		}
+	}
+	for _, prefix := range []string{"heir", "honest", "honor", "honour", "hour"} {
+		if strings.HasPrefix(word, prefix) {
+			return "an"
+		}
+	}
 	if word != "" && strings.ContainsRune("aeiou", rune(word[0])) {
 		return "an"
 	}

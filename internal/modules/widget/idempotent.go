@@ -63,7 +63,7 @@ func (r *pgRepository) CreateIdempotent(ctx context.Context, in Input, claim ide
 		if created, txErr = r.insert(ctx, tx, in); txErr != nil {
 			return txErr
 		}
-		return idempotency.Put(ctx, tx, claim, http.StatusCreated, toAPIWidget(created))
+		return idempotency.Put(ctx, tx, claim, http.StatusCreated, toResponse(created))
 	})
 	switch {
 	case errors.Is(err, idempotency.ErrReserved):
