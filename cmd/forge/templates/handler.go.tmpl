@@ -17,8 +17,8 @@ import (
 	"{{.Module}}/internal/platform/problem"
 )
 
-// Handler adapts HTTP to the {{.Snake}} service. It implements the generated
-// api.ServerInterface for the {{.Snake}} operations.
+// Handler adapts HTTP to the {{.Words}} service. It implements the generated
+// api.ServerInterface for the {{.Words}} operations.
 type Handler struct {
 	api.Unimplemented // Unrelated resource operations are implemented by the composition root.
 	service           *Service
@@ -127,11 +127,11 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, ErrInvalidInput):
 		problem.Status(w, r, http.StatusBadRequest, err.Error())
 	case errors.Is(err, ErrNotFound):
-		problem.Status(w, r, http.StatusNotFound, "{{.Snake}} not found")
+		problem.Status(w, r, http.StatusNotFound, "{{.Words}} not found")
 	case errors.Is(err, ErrForbidden):
 		problem.Status(w, r, http.StatusForbidden, "you do not have permission to perform this action")
 	default:
-		slog.ErrorContext(r.Context(), "{{.Snake}} handler error", slog.Any("error", err))
+		slog.ErrorContext(r.Context(), "{{.Words}} handler error", slog.Any("error", err))
 		problem.Status(w, r, http.StatusInternalServerError, "internal server error")
 	}
 }

@@ -17,10 +17,15 @@ import (
 // compares declarations and signatures, not bodies, so field-dependent code
 // may differ.
 func TestTemplatesMatchWidget(t *testing.T) {
+	widgetDir := filepath.Join("..", "..", "internal", "modules", "widget")
+	if _, err := os.Stat(widgetDir); err != nil {
+		t.Skip("the widget reference module was removed")
+	}
 	res := newResource("Widget")
-	res.Module, res.Outbox, res.Idempotency = "github.com/y0f/gophling/v2", true, true
+	res.Module, res.Outbox, res.Idempotency = moduleName, true, true
 	for tmpl, file := range map[string]string{
 		"domain.go.tmpl":          "widget.go",
+		"store.go.tmpl":           "store.go",
 		"service.go.tmpl":         "service.go",
 		"handler.go.tmpl":         "handler.go",
 		"idempotent.go.tmpl":      "idempotent.go",
@@ -30,7 +35,7 @@ func TestTemplatesMatchWidget(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		widget, err := os.ReadFile(filepath.Join("..", "..", "internal", "modules", "widget", file))
+		widget, err := os.ReadFile(filepath.Join(widgetDir, file))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1,17 +1,7 @@
-// Command forge is the project's generator. It stamps a new resource module as
-// a vertical slice (SQL, store, service, handler, test, migration), so a service
-// keeps evolving with one command instead of hand-copying boilerplate.
+// Command forge adds a resource: a module package, migration, queries, OpenAPI
+// operations, tests, and wiring, all following internal/modules/widget.
 //
-// New resources follow the same OpenAPI contract, validation and typed handler
-// workflow as the example. Writes require explicit per-resource permissions.
-// SQL, migrations, contract operations and composition are added together.
-//
-// Add a resource:
-//
-//	forge add resource <Name>
-//
-// add resource runs `go run ./cmd/dev generate` unless -no-generate is given.
-// The scaffold also has `forge new`, which creates a project from it.
+//	forge add resource <Name> [-dry-run] [-no-generate]
 package main
 
 import (
@@ -30,14 +20,13 @@ import (
 //go:embed templates/*.tmpl
 var templateFS embed.FS
 
-// moduleName is the scaffold's own module path. forge new rewrites it in the
-// project's source; add resource reads the real path from go.mod instead, so a
-// forge binary built elsewhere still writes the project's own import paths.
+// moduleName is this module's path at build time. add resource reads the
+// project's go.mod instead, so a forge built elsewhere writes the right imports.
 const moduleName = "github.com/y0f/gophling/v2"
 
 var usage = "usage: forge add resource <Name> [-dry-run] [-no-generate]"
 
-// commands holds subcommands other than add resource; new.go registers new.
+// commands holds subcommands other than add resource, registered by their files.
 var commands = map[string]func([]string) error{}
 
 type resource struct {
@@ -47,6 +36,11 @@ type resource struct {
 	Snake  string
 	Table  string
 	Module string
+	// Words, PluralWords and A are for human-facing text: "order item",
+	// "order items", "an".
+	Words       string
+	PluralWords string
+	A           string
 	// Outbox and Idempotency are whether those packages exist in this project,
 	// so the templates only use what is there.
 	Outbox      bool
@@ -151,7 +145,7 @@ func nextMigrationVersion(dir string) (string, error) {
 			continue
 		}
 		if previous, ok := versions[n]; ok {
-			return "", fmt.Errorf("duplicate migration version %d: %s and %s; renumber the unapplied migration before generating", n, previous, name)
+			return "", fmt.Errorf("duplicate migration version %d: %s and %s; renumber the unapplied migration, then regenerate", n, previous, name)
 		}
 		versions[n] = name
 		if n > highest {
@@ -176,23 +170,27 @@ Migrations apply automatically in integration tests; go run ./cmd/dev migrate ap
 `, res.Table, status, generate, res.Table+":write")
 }
 
-func projectModule() string { return projectModuleAt(".") }
-
-// projectModuleAt returns the module path declared in dir/go.mod, falling back
-// to moduleName when there is no readable module directive.
-func projectModuleAt(dir string) string {
-	src, err := os.ReadFile(filepath.Join(dir, "go.mod")) //#nosec G304 G703 -- the go.mod of the project being generated into
+// projectModule returns the module path in ./go.mod, or moduleName when there
+// is none.
+func projectModule() string {
+	src, err := os.ReadFile("go.mod")
 	if err != nil {
 		return moduleName
 	}
-	for line := range strings.Lines(string(src)) {
-		if f := strings.Fields(line); len(f) >= 2 && f[0] == "module" {
-			if mod := strings.Trim(f[1], "\"`"); mod != "" {
-				return mod
-			}
-		}
+	if mod := modulePath(src); mod != "" {
+		return mod
 	}
 	return moduleName
+}
+
+// modulePath returns the module directive of a go.mod file, or "".
+func modulePath(goMod []byte) string {
+	for line := range strings.Lines(string(goMod)) {
+		if f := strings.Fields(line); len(f) >= 2 && f[0] == "module" {
+			return strings.Trim(f[1], "\"`")
+		}
+	}
+	return ""
 }
 
 func newResource(name string) resource {
@@ -210,13 +208,16 @@ func newResource(name string) resource {
 		Snake:       snake,
 		Table:       pluralize(snake),
 		Module:      projectModule(),
+		Words:       strings.Join(words, " "),
+		PluralWords: strings.ReplaceAll(pluralize(snake), "_", " "),
+		A:           article(snake),
 		Outbox:      hasPackageSources(filepath.Join("internal", "outbox")),
 		Idempotency: hasPackageSources(filepath.Join("internal", "idempotency")),
 	}
 }
 
-// Init preserves unrelated local files, so a retained notes-only directory does
-// not mean an optional package is still part of the project.
+// hasPackageSources reports whether dir still holds the package's code; a
+// directory left with only tests or notes does not count.
 func hasPackageSources(dir string) bool {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -257,7 +258,6 @@ func splitWords(s string) []string {
 		case unicode.IsLetter(r) || unicode.IsDigit(r):
 			cur = append(cur, r)
 		default:
-			// Separators and anything that cannot be part of an identifier.
 			flush()
 		}
 	}
@@ -266,6 +266,14 @@ func splitWords(s string) []string {
 		return nil
 	}
 	return words
+}
+
+// article picks "a" or "an" by the first letter; edit the rare exception by hand.
+func article(word string) string {
+	if word != "" && strings.ContainsRune("aeiou", rune(word[0])) {
+		return "an"
+	}
+	return "a"
 }
 
 func toPascal(words []string) string {

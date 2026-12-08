@@ -1,14 +1,14 @@
   /v1/{{.Table}}:
     get:
       tags: [{{.Table}}]
-      summary: List {{.Table}}
+      summary: List {{.PluralWords}}
       operationId: list{{.Plural}}
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
       responses:
         "200":
-          description: A page of {{.Table}}.
+          description: A page of {{.PluralWords}}.
           content:
             application/json:
               schema:
@@ -17,7 +17,7 @@
           $ref: "#/components/responses/Problem"
     post:
       tags: [{{.Table}}]
-      summary: Create a {{.Snake}}
+      summary: Create {{.A}} {{.Words}}
       operationId: create{{.Pascal}}
       description: Requires the {{.Table}}:write permission.{{if .Idempotency}} An Idempotency-Key header makes retries replay the stored response; a different body with the same key returns 409.{{end}}
       security:
@@ -30,7 +30,7 @@
               $ref: "#/components/schemas/{{.Pascal}}Input"
       responses:
         "201":
-          description: The created {{.Snake}}.
+          description: The created {{.Words}}.
           headers:
             Location:
               schema: { type: string }
@@ -47,11 +47,11 @@
       - $ref: "#/components/parameters/{{.Pascal}}ID"
     get:
       tags: [{{.Table}}]
-      summary: Get a {{.Snake}}
+      summary: Get {{.A}} {{.Words}}
       operationId: get{{.Pascal}}
       responses:
         "200":
-          description: The requested {{.Snake}}.
+          description: The requested {{.Words}}.
           content:
             application/json:
               schema:
@@ -60,7 +60,7 @@
           $ref: "#/components/responses/Problem"
     put:
       tags: [{{.Table}}]
-      summary: Replace a {{.Snake}}
+      summary: Replace {{.A}} {{.Words}}
       operationId: update{{.Pascal}}
       description: Requires the {{.Table}}:write permission.
       security:
@@ -73,7 +73,7 @@
               $ref: "#/components/schemas/{{.Pascal}}Input"
       responses:
         "200":
-          description: The updated {{.Snake}}.
+          description: The updated {{.Words}}.
           content:
             application/json:
               schema:
@@ -82,13 +82,13 @@
           $ref: "#/components/responses/Problem"
     delete:
       tags: [{{.Table}}]
-      summary: Delete a {{.Snake}}
+      summary: Delete {{.A}} {{.Words}}
       operationId: delete{{.Pascal}}
       description: Requires the {{.Table}}:write permission.
       security:
         - bearerAuth: []
       responses:
         "204":
-          description: The {{.Snake}} was deleted.
+          description: The {{.Words}} was deleted.
         default:
           $ref: "#/components/responses/Problem"

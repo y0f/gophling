@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	stdslices "slices"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -25,7 +25,7 @@ func validateResourceTable(name string) error {
 		n, _ := strconv.ParseInt(prefix, 10, 64)
 		return n
 	}
-	stdslices.SortFunc(entries, func(a, b os.DirEntry) int {
+	slices.SortFunc(entries, func(a, b os.DirEntry) int {
 		if av, bv := version(a.Name()), version(b.Name()); av < bv {
 			return -1
 		} else if av > bv {
@@ -45,7 +45,7 @@ func validateResourceTable(name string) error {
 		up := gooseDown.Split(string(source), 2)[0]
 		tokens := sqlTokens(up)
 		for len(tokens) > 0 {
-			end := stdslices.Index(tokens, ";")
+			end := slices.Index(tokens, ";")
 			if end == -1 {
 				end = len(tokens)
 			}

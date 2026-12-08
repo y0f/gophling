@@ -1,4 +1,4 @@
-// Package {{.Snake}} implements the {{.Snake}} API and its business rules.
+// Package {{.Snake}} implements the {{.Words}} API and its business rules.
 package {{.Snake}}
 
 import (
@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-// Input is the transport-independent data needed to create or replace a {{.Snake}}.
+// Input is the transport-independent data needed to create or replace {{.A}} {{.Words}}.
 type Input struct {
 	Name string
 }
@@ -20,7 +20,7 @@ func (in Input) Validate() error {
 }
 
 var (
-	ErrNotFound     = errors.New("{{.Snake}} not found")
+	ErrNotFound     = errors.New("{{.Words}} not found")
 	ErrForbidden    = errors.New("forbidden")
 	ErrInvalidInput = errors.New("name must contain 1 to 200 characters")
 )

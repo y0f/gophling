@@ -1,7 +1,5 @@
-// Package widget is the example vertical slice. A resource lives in one
-// package: its SQL (queries.sql), persistence (store.go), business logic
-// (service.go), and HTTP handlers (handler.go). The day-2 generator stamps new
-// resources in this shape (see cmd/forge).
+// Package widget is the reference resource; forge add resource generates new
+// ones in this shape.
 package widget
 
 import (
@@ -10,8 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-// Input is the validated, transport-independent data needed to create or
-// replace a widget.
+// Input is the transport-independent data needed to create or replace a widget.
 type Input struct {
 	Name        string
 	Description string
