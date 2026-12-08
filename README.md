@@ -92,7 +92,7 @@ environments.
 | HTTP | `net/http`, chi, OpenAPI validation, generated interfaces, RFC 9457 errors |
 | Data | PostgreSQL, pgx, sqlc, embedded goose migrations |
 | Auth | OIDC/JWKS or RSA verification; permissions checked in services |
-| Operations | Structured logs, Prometheus metrics, health probes, graceful drain, OpenTelemetry tracing (exported when `FORGE_OTEL_OTLP_ENDPOINT` is set) |
+| Operations | Structured logs, Prometheus metrics on `/metrics` (public on the API port; restrict it at the proxy or network), health probes, graceful drain, OpenTelemetry tracing (exported when `FORGE_OTEL_OTLP_ENDPOINT` is set) |
 | Tests | Unit tests and isolated real-PostgreSQL integration tests |
 | Supply chain | Pinned tools and Actions, vulnerability checks, non-root image, signed releases |
 

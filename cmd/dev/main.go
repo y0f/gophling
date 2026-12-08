@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -59,14 +60,14 @@ func run(args []string) error {
 		if len(args) == 1 {
 			args = append(args, "up")
 		}
-		return withDotEnv(append([]string{"go", "run", "./cmd/migrate"}, args[1:]...))
+		return runWithDotEnv("./cmd/migrate", args[1:]...)
 	}
 	if len(args) != 1 {
 		return fmt.Errorf("%s takes no arguments", args[0])
 	}
 	switch args[0] {
 	case "run":
-		return withDotEnv([]string{"go", "run", "./cmd/api"})
+		return runWithDotEnv("./cmd/api")
 	case "bootstrap":
 		return bootstrap()
 	case "generate":
@@ -505,15 +506,49 @@ func probe(argv ...string) error {
 	return exec.CommandContext(ctx, argv[0], argv[1:]...).Run() //#nosec G204 G702 -- fixed diagnostic commands
 }
 
-// withDotEnv adds the .env variables that the environment does not already set.
-func withDotEnv(argv []string) error {
+// runWithDotEnv builds pkg and runs it with the .env variables that the
+// environment does not already set. It runs the binary itself rather than
+// go run, which dies on SIGTERM without passing it on and would leave the
+// program running.
+func runWithDotEnv(pkg string, args ...string) error {
 	env, err := loadDotEnv(".env")
 	if err != nil {
 		return err
 	}
-	// Ctrl+C also reaches the child; outlive its drain so its logs precede the prompt.
-	signal.Notify(make(chan os.Signal, 1), os.Interrupt)
-	return execute(env, argv...)
+	dir, err := os.MkdirTemp("", "dev-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	bin := filepath.Join(dir, filepath.Base(pkg))
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	if err := execute(env, "go", "build", "-o", bin, pkg); err != nil {
+		return err
+	}
+	return executeForwardingTerm(env, append([]string{bin}, args...)...)
+}
+
+// executeForwardingTerm runs argv like execute. Ctrl+C reaches the child
+// through the process group, so dev only waits and outlives its drain, keeping
+// its logs before the prompt. SIGTERM goes to dev alone and is passed on. On
+// Windows SIGTERM stands for console close, logoff and shutdown events, which
+// the child receives itself, and a process cannot be sent one.
+func executeForwardingTerm(env []string, argv ...string) error {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer func() {
+		signal.Stop(signals)
+		close(signals)
+	}()
+	return executeWith(env, func(p *os.Process) {
+		for sig := range signals {
+			if sig == syscall.SIGTERM && runtime.GOOS != "windows" {
+				_ = p.Signal(sig)
+			}
+		}
+	}, argv...)
 }
 
 func loadDotEnv(name string) ([]string, error) {
@@ -596,12 +631,25 @@ func validEnvKey(key string) bool {
 }
 
 func execute(env []string, argv ...string) error {
+	return executeWith(env, nil, argv...)
+}
+
+// executeWith runs argv; while it runs, started (when set) gets the process in
+// a goroutine that is not waited for.
+func executeWith(env []string, started func(*os.Process), argv ...string) error {
 	fmt.Println("$", strings.Join(argv, " "))
 	cmd := exec.Command(argv[0], argv[1:]...) //#nosec G204 G702 -- fixed development commands, no shell
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = os.Stdout, os.Stderr, os.Stdin
 	cmd.Env = append(os.Environ(), env...)
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%s: %w", argv[0], err)
+	err := cmd.Start()
+	if err == nil {
+		if started != nil {
+			go started(cmd.Process)
+		}
+		err = cmd.Wait()
+	}
+	if err != nil {
+		return fmt.Errorf("%s: %w", filepath.Base(argv[0]), err)
 	}
 	return nil
 }

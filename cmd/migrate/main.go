@@ -18,7 +18,8 @@ import (
 	"os"
 
 	"github.com/caarlos0/env/v11"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
 	"github.com/y0f/gophling/v2/internal/config"
@@ -63,9 +64,9 @@ func run(args []string) error {
 		return errors.New("FORGE_DB_URL is required")
 	}
 
-	db, err := sql.Open("pgx", dbCfg.URL)
+	db, err := openDB(dbCfg)
 	if err != nil {
-		return fmt.Errorf("open database: %w", err)
+		return err
 	}
 	defer func() { _ = db.Close() }()
 
@@ -77,4 +78,17 @@ func run(args []string) error {
 		return fmt.Errorf("run %q: %w", command, err)
 	}
 	return nil
+}
+
+// openDB applies FORGE_DB_CONNECT_TIMEOUT as the API pool does, so an
+// unreachable host fails the job instead of hanging it.
+func openDB(dbCfg config.DatabaseConfig) (*sql.DB, error) {
+	connCfg, err := pgx.ParseConfig(dbCfg.URL)
+	if err != nil {
+		return nil, fmt.Errorf("parse FORGE_DB_URL: %w", err)
+	}
+	if dbCfg.ConnectTimeout > 0 {
+		connCfg.ConnectTimeout = dbCfg.ConnectTimeout
+	}
+	return stdlib.OpenDB(*connCfg), nil
 }

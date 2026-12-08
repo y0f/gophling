@@ -27,6 +27,8 @@ You can expect an acknowledgement within a few days.
   one verifier (`FORGE_AUTH_JWKS_URL` or `FORGE_AUTH_PUBLIC_KEY_PATH`).
 - `/docs` loads its pinned Scalar script with Subresource Integrity and sends a
   Content-Security-Policy.
+- `/metrics` is served without authentication on the public API port, unlike
+  pprof and expvar on the admin port. Restrict it at the proxy or network.
 - Logs pass through a redaction handler that scrubs known sensitive keys.
 - `X-Forwarded-For` is ignored unless the connecting peer is in
   `FORGE_HTTP_TRUSTED_PROXIES`, so a client cannot spoof its address to the

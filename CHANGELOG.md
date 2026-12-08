@@ -44,7 +44,12 @@
   is sent whenever CORS is on.
 - When every forwarding hop is trusted, the leftmost `X-Forwarded-For` address
   is the client.
-- The admin listener fails startup when it cannot bind.
+- Breaking: `FORGE_HTTP_CORS_ALLOWED_ORIGINS` rejects `*` and entries that are
+  not `scheme://host[:port]`, which never matched before.
+- The API and admin listeners fail startup when they cannot bind, and log
+  "listening" only once bound.
+- `go run ./cmd/dev run` and `migrate` build the binary and run it, so Ctrl+C
+  and SIGTERM reach the process. `migrate` honours `FORGE_DB_CONNECT_TIMEOUT`.
 - `go run ./cmd/dev migrate` accepts only `up`, `down`, `status`, and
   `version`.
 - CI: the `generated-api` job is now `generator`; update required checks that

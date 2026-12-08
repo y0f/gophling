@@ -100,9 +100,7 @@ func run() error {
 		Telemetry:     telemetry,
 		Health:        health,
 		Authenticator: authenticator,
-		API: newApplicationAPI(pool,
-			idemStore,
-		),
+		API:           newApplicationAPI(pool, idemStore),
 		Config: server.RouterConfig{
 			TrustedProxies:     cfg.HTTP.TrustedProxies,
 			CORSAllowedOrigins: cfg.HTTP.CORSAllowedOrigins,

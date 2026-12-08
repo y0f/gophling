@@ -1,10 +1,26 @@
 package config
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
 )
+
+// clearEnv unsets every FORGE_* variable for the test, so Load sees only what
+// the test sets and not the developer's shell; t.Setenv restores them after.
+func clearEnv(t *testing.T) {
+	t.Helper()
+	for _, kv := range os.Environ() {
+		key, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(key, "FORGE_") {
+			t.Setenv(key, "")
+			if err := os.Unsetenv(key); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
 
 func validConfig() Config {
 	c := Config{Env: EnvDevelopment}
@@ -80,6 +96,7 @@ func TestValidate(t *testing.T) {
 // An unset FORGE_ENV must fail closed: it means production, which refuses to
 // start without a real token verifier.
 func TestLoadDefaultsToProduction(t *testing.T) {
+	clearEnv(t)
 	t.Setenv("FORGE_ENV", "")
 	t.Setenv("FORGE_AUTH_JWKS_URL", "")
 	t.Setenv("FORGE_AUTH_PUBLIC_KEY_PATH", "")
@@ -98,6 +115,7 @@ func TestLoadDefaultsToProduction(t *testing.T) {
 }
 
 func TestLoadAcceptsLogSettingsCaseInsensitively(t *testing.T) {
+	clearEnv(t)
 	t.Setenv("FORGE_ENV", EnvDevelopment)
 	t.Setenv("FORGE_LOG_LEVEL", "Debug")
 	t.Setenv("FORGE_LOG_FORMAT", "TEXT")
@@ -109,6 +127,7 @@ func TestLoadAcceptsLogSettingsCaseInsensitively(t *testing.T) {
 // Surrounding whitespace is tolerated the same way for level and format, and
 // Load hands the logger the trimmed value.
 func TestLoadTrimsLogSettings(t *testing.T) {
+	clearEnv(t)
 	t.Setenv("FORGE_ENV", EnvDevelopment)
 	t.Setenv("FORGE_LOG_LEVEL", " debug ")
 	t.Setenv("FORGE_LOG_FORMAT", "text ")
@@ -122,6 +141,7 @@ func TestLoadTrimsLogSettings(t *testing.T) {
 }
 
 func TestLoadParsesTrustedProxies(t *testing.T) {
+	clearEnv(t)
 	t.Setenv("FORGE_ENV", EnvDevelopment)
 	t.Setenv("FORGE_HTTP_TRUSTED_PROXIES", "10.0.0.0/8,fd00::/8")
 	cfg, err := Load()
@@ -140,6 +160,7 @@ func TestLoadParsesTrustedProxies(t *testing.T) {
 }
 
 func TestLoadRejectsTrustedProxyWithoutPrefixLength(t *testing.T) {
+	clearEnv(t)
 	t.Setenv("FORGE_ENV", EnvDevelopment)
 	t.Setenv("FORGE_HTTP_TRUSTED_PROXIES", "10.0.0.1")
 	if _, err := Load(); err == nil {
@@ -148,6 +169,7 @@ func TestLoadRejectsTrustedProxyWithoutPrefixLength(t *testing.T) {
 }
 
 func TestLoadDefaultsToNoTrustedProxies(t *testing.T) {
+	clearEnv(t)
 	t.Setenv("FORGE_ENV", EnvDevelopment)
 	t.Setenv("FORGE_HTTP_TRUSTED_PROXIES", "")
 	cfg, err := Load()
@@ -190,6 +212,7 @@ func TestLogLevelErrorListsEveryAcceptedValue(t *testing.T) {
 }
 
 func TestLoadDefaults(t *testing.T) {
+	clearEnv(t)
 	t.Setenv("FORGE_ENV", EnvDevelopment)
 	cfg, err := Load()
 	if err != nil {
@@ -201,6 +224,7 @@ func TestLoadDefaults(t *testing.T) {
 }
 
 func TestLoadTrimsCORSOrigins(t *testing.T) {
+	clearEnv(t)
 	t.Setenv("FORGE_ENV", EnvDevelopment)
 	t.Setenv("FORGE_HTTP_CORS_ALLOWED_ORIGINS", " https://a.example , https://b.example,")
 	cfg, err := Load()
@@ -214,6 +238,7 @@ func TestLoadTrimsCORSOrigins(t *testing.T) {
 }
 
 func TestLoadTrimsTrustedProxies(t *testing.T) {
+	clearEnv(t)
 	t.Setenv("FORGE_ENV", EnvDevelopment)
 	t.Setenv("FORGE_HTTP_TRUSTED_PROXIES", " 10.0.0.0/8 , fd00::/8 ")
 	cfg, err := Load()
@@ -226,6 +251,7 @@ func TestLoadTrimsTrustedProxies(t *testing.T) {
 }
 
 func TestLoadRejectsBothVerifiers(t *testing.T) {
+	clearEnv(t)
 	t.Setenv("FORGE_ENV", EnvDevelopment)
 	t.Setenv("FORGE_AUTH_JWKS_URL", "https://issuer.example/jwks.json")
 	t.Setenv("FORGE_AUTH_PUBLIC_KEY_PATH", "/keys/public.pem")
@@ -237,6 +263,7 @@ func TestLoadRejectsBothVerifiers(t *testing.T) {
 func TestLoadProductionRequiresIssuerAndAudience(t *testing.T) {
 	for _, name := range []string{"FORGE_AUTH_ISSUER", "FORGE_AUTH_AUDIENCE"} {
 		t.Run(name, func(t *testing.T) {
+			clearEnv(t)
 			t.Setenv("FORGE_ENV", EnvProduction)
 			t.Setenv("FORGE_AUTH_JWKS_URL", "https://issuer.example/jwks.json")
 			t.Setenv("FORGE_AUTH_PUBLIC_KEY_PATH", "")
@@ -245,5 +272,49 @@ func TestLoadProductionRequiresIssuerAndAudience(t *testing.T) {
 				t.Fatalf("err = %v, want one naming %s", err, name)
 			}
 		})
+	}
+}
+
+func TestValidateCORSOrigins(t *testing.T) {
+	for _, origin := range []string{"https://app.example", "http://localhost:3000", "https://[::1]:8443", "chrome-extension://abcdef"} {
+		c := validConfig()
+		c.HTTP.CORSAllowedOrigins = []string{origin}
+		if err := c.Validate(); err != nil {
+			t.Errorf("origin %q rejected: %v", origin, err)
+		}
+	}
+	for _, origin := range []string{
+		"*", "https://app.example/", "https://app.example/path", "https://app.example?x=1",
+		"https://app.example?", "https://app.example#top", "https://app.example#", "app.example",
+		"//app.example", "https://user@app.example", "https://App.example", "https://", "mailto:a@app.example",
+	} {
+		c := validConfig()
+		c.HTTP.CORSAllowedOrigins = []string{origin}
+		err := c.Validate()
+		if err == nil || !strings.Contains(err.Error(), "FORGE_HTTP_CORS_ALLOWED_ORIGINS") {
+			t.Errorf("origin %q: err = %v, want one naming FORGE_HTTP_CORS_ALLOWED_ORIGINS", origin, err)
+		}
+	}
+}
+
+func TestLoadRejectsWildcardCORSOrigin(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("FORGE_ENV", EnvDevelopment)
+	t.Setenv("FORGE_HTTP_CORS_ALLOWED_ORIGINS", "https://a.example, *")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "wildcard") {
+		t.Fatalf("err = %v, want the wildcard rejected", err)
+	}
+}
+
+// Load ignores FORGE_* variables in the developer's shell once cleared.
+func TestClearEnvIsolatesLoad(t *testing.T) {
+	t.Setenv("FORGE_HTTP_PORT", "not-a-port")
+	clearEnv(t)
+	if _, set := os.LookupEnv("FORGE_HTTP_PORT"); set {
+		t.Fatal("FORGE_HTTP_PORT still set after clearEnv")
+	}
+	t.Setenv("FORGE_ENV", EnvDevelopment)
+	if _, err := Load(); err != nil {
+		t.Fatalf("load: %v", err)
 	}
 }

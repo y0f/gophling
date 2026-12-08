@@ -2,8 +2,6 @@ package server_test
 
 import (
 	"bytes"
-	"context"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -11,40 +9,12 @@ import (
 	"testing"
 
 	spec "github.com/y0f/gophling/v2/api"
-	"github.com/y0f/gophling/v2/internal/auth"
-	"github.com/y0f/gophling/v2/internal/observability"
-	"github.com/y0f/gophling/v2/internal/server"
 )
 
-// newRouter builds the public handler with no database and no API
-// implementation, which is enough for the operational routes.
-func newRouter(t *testing.T) http.Handler {
-	t.Helper()
-	telemetry, err := observability.Setup(context.Background(), observability.TelemetryConfig{ServiceName: "test"})
-	if err != nil {
-		t.Fatalf("telemetry: %v", err)
-	}
-	t.Cleanup(func() { _ = telemetry.Shutdown(context.Background()) })
-	verifier, _, err := auth.NewVerifier(context.Background(), auth.Settings{}, true)
-	if err != nil {
-		t.Fatalf("verifier: %v", err)
-	}
-	router, err := server.NewRouter(server.RouterDeps{
-		Logger:        slog.New(slog.DiscardHandler),
-		Telemetry:     telemetry,
-		Health:        server.NewHealth(nil),
-		Authenticator: auth.NewAuthenticator(verifier),
-		Config:        server.RouterConfig{RateLimitPerSecond: 1000, RateLimitBurst: 1000, MaxBodyBytes: 1 << 20},
-	})
-	if err != nil {
-		t.Fatalf("router: %v", err)
-	}
-	return router
-}
-
 func TestSpecIsServedVerbatim(t *testing.T) {
+	router, _ := regressionRouter(t)
 	rec := httptest.NewRecorder()
-	newRouter(t).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openapi.yaml", nil))
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openapi.yaml", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
@@ -60,8 +30,9 @@ func TestSpecIsServedVerbatim(t *testing.T) {
 }
 
 func TestDocsPagePointsAtSpec(t *testing.T) {
+	router, _ := regressionRouter(t)
 	rec := httptest.NewRecorder()
-	newRouter(t).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/docs", nil))
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/docs", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
@@ -76,8 +47,9 @@ func TestDocsPagePointsAtSpec(t *testing.T) {
 // The CDN script must be pinned, integrity-checked, and the only script the
 // page's policy allows.
 func TestDocsScriptIsPinnedAndCovered(t *testing.T) {
+	router, _ := regressionRouter(t)
 	rec := httptest.NewRecorder()
-	newRouter(t).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/docs", nil))
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/docs", nil))
 	tag := regexp.MustCompile(`<script src="([^"]+)" integrity="(sha384-[A-Za-z0-9+/=]{64})" crossorigin="anonymous"></script>`).
 		FindStringSubmatch(rec.Body.String())
 	if tag == nil {
