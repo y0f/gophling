@@ -357,16 +357,15 @@ func needsSQLC() (bool, error) {
 			return err
 		}
 		if d.IsDir() {
-			// The folders go build ignores, plus the ones that hold no queries.
-			base := d.Name()
-			switch {
-			case path == ".":
+			if path == "." {
 				return nil
-			case strings.HasPrefix(base, ".") || strings.HasPrefix(base, "_") || base == "testdata":
-				return filepath.SkipDir
 			}
 			switch filepath.ToSlash(path) {
-			case "bin", "migrations", "internal/gen", "node_modules", "vendor":
+			case ".git", "bin", "migrations", "internal/gen", "node_modules", "vendor":
+				return filepath.SkipDir
+			}
+			// Another module, such as an agent's worktree, is not this project.
+			if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
 				return filepath.SkipDir
 			}
 			return nil

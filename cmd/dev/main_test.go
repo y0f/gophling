@@ -358,11 +358,19 @@ func TestNeedsSQLC(t *testing.T) {
 	if need, err := needsSQLC(); err != nil || need {
 		t.Fatalf("migrations and generated files are not queries: %v, %v", need, err)
 	}
-	for _, ignored := range []string{".claude/worktrees/x/q.sql", "_old/q.sql", "internal/modules/a/testdata/seed.sql"} {
-		writeFixture(t, ignored, "-- not built")
-	}
+	writeFixture(t, ".claude/worktrees/x/go.mod", "module x")
+	writeFixture(t, ".claude/worktrees/x/internal/q.sql", "-- another checkout")
 	if need, err := needsSQLC(); err != nil || need {
-		t.Fatalf("folders go build ignores are not queries: %v, %v", need, err)
+		t.Fatalf("a nested module's files are not this project's queries: %v, %v", need, err)
+	}
+	// A query listed from an underscore folder still runs sqlc, so its
+	// generated code is never deleted.
+	writeFixture(t, "db/_queries/queries.sql", "-- name: X :one")
+	if need, err := needsSQLC(); err != nil || !need {
+		t.Fatalf("queries in an underscore folder must run sqlc: %v, %v", need, err)
+	}
+	if err := os.RemoveAll("db"); err != nil {
+		t.Fatal(err)
 	}
 	// Any depth and any name counts, as sqlc.yaml may list it.
 	writeFixture(t, "internal/modules/billing/invoice/Queries.SQL", "-- name: X :one")
