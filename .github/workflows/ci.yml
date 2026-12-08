@@ -15,6 +15,7 @@ concurrency:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
@@ -27,14 +28,14 @@ jobs:
             go.sum
             tools/go.sum
             tools/lint/go.sum
-      # Built from its own module, tools/lint/go.mod, so the linter version is
-      # the one dependabot tracks and identical to what `task lint` runs
-      # locally, and no other tool's upgrade can move the analyzers it pins.
+      # Built from tools/lint/go.mod, the same module bootstrap builds locally,
+      # so no other tool's upgrade can move the analyzers it pins.
       - run: go -C tools/lint build -o ../../bin/ tool
       - run: ./bin/golangci-lint run ./...
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -60,6 +61,7 @@ jobs:
 
   integration:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
@@ -75,6 +77,7 @@ jobs:
   # fail if generation changed any tracked file.
   generate:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
@@ -87,16 +90,19 @@ jobs:
             go.sum
             tools/go.sum
             tools/lint/go.sum
-      # Go-only bootstrap also installs Task. The exact generator toolchain is
-      # selected from tools/go.mod, even when the runner has a newer Go patch.
+      # Bootstrap builds the generators with the toolchain pinned in
+      # tools/go.mod, even when the runner has a newer Go patch.
       - run: go run ./cmd/dev bootstrap
       - run: go run ./cmd/dev check
       - run: git diff --exit-code
 
   integration-external:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
+        # Dependabot does not track service images: bump this digest together
+        # with the postgres image in compose.yaml.
         image: postgres:18-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
         env:
           POSTGRES_USER: forge_test
@@ -121,6 +127,7 @@ jobs:
 
   docker-e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
@@ -132,8 +139,9 @@ jobs:
           cache-dependency-path: go.sum
       - run: go test -tags e2e -count=1 -timeout 15m ./cmd/api
 
-  generated-api:
+  generator:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
@@ -151,6 +159,7 @@ jobs:
 
   image:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
@@ -165,6 +174,7 @@ jobs:
   # signal: the two are most likely to be touched in the same PR.
   compose:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
@@ -179,6 +189,7 @@ jobs:
 
   release-config:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
@@ -194,6 +205,7 @@ jobs:
 
   vuln:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
@@ -215,6 +227,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:

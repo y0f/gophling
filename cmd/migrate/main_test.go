@@ -11,8 +11,6 @@ import (
 	"github.com/y0f/gophling/v2/migrations"
 )
 
-// migrate only needs FORGE_DB_URL, so unrelated API settings must not stop it
-// before it reaches the database.
 func TestMigrateIgnoresUnrelatedConfig(t *testing.T) {
 	cases := []struct {
 		name string
@@ -27,10 +25,7 @@ func TestMigrateIgnoresUnrelatedConfig(t *testing.T) {
 			for k, v := range tc.env {
 				t.Setenv(k, v)
 			}
-			old := os.Args
-			os.Args = []string{"migrate", "status"}
-			defer func() { os.Args = old }()
-			err := run()
+			err := run([]string{"status"})
 			if err != nil && !strings.Contains(err.Error(), "run \"status\"") {
 				t.Fatalf("migrate failed on non-database config before connecting: %v", err)
 			}
@@ -38,8 +33,27 @@ func TestMigrateIgnoresUnrelatedConfig(t *testing.T) {
 	}
 }
 
-// DatabaseConfig defaults the URL to the development database, so without
-// this check a migration job missing FORGE_DB_URL would migrate localhost.
+func TestParseCommand(t *testing.T) {
+	for args, want := range map[string]string{"": "up", "up": "up", "down": "down", "status": "status", "version": "version"} {
+		got, err := parseCommand(strings.Fields(args))
+		if err != nil || got != want {
+			t.Errorf("%q: got %q, %v; want %q", args, got, err, want)
+		}
+	}
+	for _, args := range []string{"down 3", "up-to 5", "redo", "up extra", "status -v", "UP"} {
+		if _, err := parseCommand(strings.Fields(args)); err == nil || !strings.Contains(err.Error(), "usage: migrate") {
+			t.Errorf("%q: got %v, want a usage error", args, err)
+		}
+	}
+}
+
+func TestMigrateRejectsArgumentsBeforeReadingConfig(t *testing.T) {
+	t.Setenv("FORGE_DB_URL", "")
+	if err := run([]string{"down", "3"}); err == nil || !strings.Contains(err.Error(), "usage: migrate") {
+		t.Fatalf("got %v, want a usage error", err)
+	}
+}
+
 func TestMigrateRequiresDatabaseURL(t *testing.T) {
 	for _, value := range []string{"unset", ""} {
 		t.Run(value, func(t *testing.T) {
@@ -47,10 +61,7 @@ func TestMigrateRequiresDatabaseURL(t *testing.T) {
 			if value == "unset" {
 				_ = os.Unsetenv("FORGE_DB_URL")
 			}
-			old := os.Args
-			os.Args = []string{"migrate", "status"}
-			defer func() { os.Args = old }()
-			err := run()
+			err := run([]string{"status"})
 			if err == nil || err.Error() != "FORGE_DB_URL is required" {
 				t.Fatalf("err = %v, want FORGE_DB_URL is required", err)
 			}
@@ -58,11 +69,9 @@ func TestMigrateRequiresDatabaseURL(t *testing.T) {
 	}
 }
 
-// identPart is one identifier part: bare, or double-quoted with "" as an
-// escaped quote (a quoted part may contain dots).
+// identPart is bare, or double-quoted with "" as an escaped quote.
 const identPart = `(?:"(?:[^"]|"")+"|\w+)`
 
-// ident matches a possibly schema-qualified identifier.
 const ident = identPart + `(?:\.` + identPart + `)?`
 
 var (
@@ -89,20 +98,16 @@ func normIdent(s string) string {
 	return strings.Join(parts, ".")
 }
 
-// releasedMigrations already ran on deployed databases and cannot change, so
-// the guard below leaves them alone. They are keyed by the name after the
-// version prefix.
+// releasedMigrations already ran on deployed databases and cannot change.
 var releasedMigrations = map[string]bool{
 	"widgets.sql":     true,
 	"outbox.sql":      true,
 	"idempotency.sql": true,
 }
 
-// A plain CREATE INDEX holds a lock that blocks writes to the table for the
-// whole build, and a plain DROP INDEX takes an exclusive lock that queues
-// every query on the table behind it, so an index on a table an earlier
-// migration created must be built and dropped concurrently, which goose can
-// only run outside a transaction.
+// A plain CREATE INDEX blocks writes for the whole build and a plain DROP INDEX
+// queues every query behind it, so indexes on existing tables must change
+// concurrently, which goose only runs outside a transaction.
 func TestMigrationsBuildIndexesOnExistingTablesConcurrently(t *testing.T) {
 	names, err := fs.Glob(migrations.FS, "*.sql")
 	if err != nil {
@@ -122,9 +127,7 @@ func TestMigrationsBuildIndexesOnExistingTablesConcurrently(t *testing.T) {
 	}
 }
 
-// blockingIndexChanges lists the index builds and drops in a migration that
-// lock a table some earlier migration created. Indexes on tables the
-// migration creates itself are exempt: nothing else uses those yet.
+// blockingIndexChanges ignores tables the migration creates itself: nothing uses them yet.
 func blockingIndexChanges(src string) []string {
 	noTx := noTxRe.MatchString(src)
 	sql := sqlCommentRe.ReplaceAllString(src, "")

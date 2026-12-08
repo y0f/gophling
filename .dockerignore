@@ -4,7 +4,6 @@
 .idea
 bin
 dist
-tmp
 docs
 deployments
 *.md
