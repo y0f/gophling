@@ -52,8 +52,9 @@ func TestGeneratedProjects(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "shop")
 	generatorCommand(t, root, "go", "run", "./cmd/forge", "new", dir, "-module", module, "-source", scaffold, "-ref", "HEAD")
 	generatorCommand(t, dir, "git", "diff", "--cached", "--check")
-	// git grep exits 1 when nothing matches, which is the passing case.
-	grep := exec.Command("git", "grep", "-n", "-I", "-e", "gophling", "-e", "forge:scaffold")
+	// git grep exits 1 when nothing matches, which is the passing case. The
+	// patterns are split so this file does not match itself after the rename.
+	grep := exec.Command("git", "grep", "-n", "-I", "-e", "goph"+"ling", "-e", "forge:"+"scaffold")
 	grep.Dir = dir
 	if out, err := grep.CombinedOutput(); err == nil || len(out) != 0 {
 		t.Fatalf("scaffold names left in the project (%v):\n%s", err, out)
