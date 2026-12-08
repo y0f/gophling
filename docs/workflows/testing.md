@@ -8,7 +8,7 @@ go test -tags integration -count=1 ./...
 
 | Failure | Check first |
 | --- | --- |
-| Missing/wrong tool | Bootstrap; use tools from `bin` |
+| Missing/wrong tool | `go run ./cmd/dev bootstrap`; never run generators from `$PATH` |
 | Generated drift | Fix the SQL/OpenAPI source, then `go run ./cmd/dev generate` |
 | Postgres unavailable | `go run ./cmd/dev doctor -integration`; Docker or test database URL |
 | Migration failure | Ordering, duplicate versions, and SQL against a fresh database |
@@ -25,5 +25,6 @@ Keep a regression test for the observed failure. Do not disable checks or edit
 generated code to make a test pass. Investigate blocked I/O and missing cleanup
 before extending timeouts.
 
-`go run ./cmd/dev ci` is the full local gate. CI also exercises its Go/OS matrix.
-Workflow files define the checks run on a pull request.
+`go run ./cmd/dev ci` is the full local gate. CI also runs the tests on Linux
+with Go 1.27.x and the minimum, 1.26.x. Workflow files define the checks
+run on a pull request.

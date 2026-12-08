@@ -10,7 +10,7 @@ in a public issue.
 Include reproduction steps and the affected version. You can expect an
 acknowledgement within a few days.
 
-## What this service does
+## Built-in safeguards
 
 - `govulncheck` runs in CI and fails on reachable vulnerabilities.
 - GitHub Actions are pinned to commit SHAs, and Dependabot keeps them current.
@@ -21,6 +21,10 @@ acknowledgement within a few days.
   the workflow and source revision. See [release verification](RELEASING.md#verify-a-release).
 - Bearer tokens are verified against JWKS (OIDC) or a configured public key;
   the development fallback key is never used outside the development environment.
+- Production refuses to start without a token issuer, an audience, and exactly
+  one verifier (`FORGE_AUTH_JWKS_URL` or `FORGE_AUTH_PUBLIC_KEY_PATH`).
+- `/docs` loads its pinned Scalar script with Subresource Integrity and sends a
+  Content-Security-Policy.
 - Logs pass through a redaction handler that scrubs known sensitive keys.
 - `X-Forwarded-For` is ignored unless the connecting peer is in
   `FORGE_HTTP_TRUSTED_PROXIES`, so a client cannot spoof its address to the

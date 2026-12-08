@@ -8,9 +8,9 @@ Accepted
 
 ## Context
 
-Design choices in a scaffold outlive the people who made them. Without a record,
-contributors relitigate settled questions and cannot tell which constraints are
-deliberate.
+Design choices in a codebase outlive the people who made them. Without a
+record, contributors relitigate settled questions and cannot tell which
+constraints are deliberate.
 
 ## Decision
 
