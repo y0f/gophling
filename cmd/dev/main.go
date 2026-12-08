@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	goversion "go/version"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -452,10 +453,10 @@ func fullCommands() [][]string {
 	if _, err := os.Stat(generatorTest); err == nil {
 		commands = append(commands, []string{"go", "test", "-tags", "generator", "-count=1", "./cmd/forge"})
 	}
+	// The e2e test already built deployments/Dockerfile through Compose.
 	return append(commands,
 		[]string{"docker", "compose", "config", "--quiet"},
 		[]string{"docker", "compose", "pull", "--quiet"},
-		[]string{"docker", "build", "-f", "deployments/Dockerfile", "-t", "api:check", "."},
 	)
 }
 
@@ -550,6 +551,7 @@ func probe(argv ...string) error {
 // go run, which dies on SIGTERM without passing it on and would leave the
 // program running.
 func runWithDotEnv(pkg string, args ...string) error {
+	noteMissingDotEnv(os.Stderr, ".env")
 	env, err := loadDotEnv(".env")
 	if err != nil {
 		return err
@@ -569,11 +571,13 @@ func runWithDotEnv(pkg string, args ...string) error {
 	return executeForwardingTerm(env, append([]string{bin}, args...)...)
 }
 
-// executeForwardingTerm runs argv like execute. Ctrl+C reaches the child
-// through the process group, so dev only waits and outlives its drain, keeping
-// its logs before the prompt. SIGTERM goes to dev alone and is passed on. On
-// Windows SIGTERM stands for console close, logoff and shutdown events, which
-// the child receives itself, and a process cannot be sent one.
+// executeForwardingTerm runs argv like execute and passes SIGINT and SIGTERM
+// sent to dev on to the child, so the child never outlives dev holding its
+// port. Ctrl+C reaches the child through the process group as well; the API
+// keeps its signal handler until it returns, so the second SIGINT is absorbed
+// and dev, which only waits, outlives the drain and keeps its logs before the
+// prompt. On Windows the child receives console events itself, SIGTERM stands
+// for console close, logoff and shutdown, and a process cannot be sent either.
 func executeForwardingTerm(env []string, argv ...string) error {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
@@ -583,11 +587,19 @@ func executeForwardingTerm(env []string, argv ...string) error {
 	}()
 	return executeWith(env, func(p *os.Process) {
 		for sig := range signals {
-			if sig == syscall.SIGTERM && runtime.GOOS != "windows" {
+			if runtime.GOOS != "windows" {
 				_ = p.Signal(sig)
 			}
 		}
 	}, argv...)
+}
+
+// noteMissingDotEnv says why a run without name starts with production
+// defaults, before their errors appear without mentioning the file.
+func noteMissingDotEnv(w io.Writer, name string) {
+	if _, err := os.Stat(name); errors.Is(err, fs.ErrNotExist) {
+		_, _ = fmt.Fprintf(w, "no %s found; copy .env.example to %s for development\n", name, name)
+	}
 }
 
 func loadDotEnv(name string) ([]string, error) {

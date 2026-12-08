@@ -32,6 +32,7 @@ func validConfig() Config {
 	c.HTTP.ShutdownTimeout = 20 * time.Second
 	c.Auth.Issuer = "gophling"
 	c.Auth.Audience = "gophling"
+	c.Auth.DevTokenTTL = 24 * time.Hour
 	c.Database.URL = "postgres://forge:forge@localhost:5432/forge"
 	c.Database.MaxConns = 10
 	c.Database.MinConns = 2
@@ -73,6 +74,11 @@ func TestValidate(t *testing.T) {
 		{"production without audience", func(c *Config) {
 			c.Env, c.Auth.JWKSURL, c.Auth.Audience = EnvProduction, "https://issuer.example/jwks.json", ""
 		}},
+		{"development verifier without issuer", func(c *Config) {
+			c.Auth.PublicKeyPath, c.Auth.Issuer = "/keys/public.pem", ""
+		}},
+		{"zero dev token ttl", func(c *Config) { c.Auth.DevTokenTTL = 0 }},
+		{"negative dev token ttl", func(c *Config) { c.Auth.DevTokenTTL = -time.Hour }},
 		{"admin port out of range", func(c *Config) { c.Admin.Enabled, c.Admin.Token, c.Admin.Port = true, "t", 70000 }},
 		{"admin port zero", func(c *Config) { c.Admin.Enabled, c.Admin.Token, c.Admin.Port = true, "t", 0 }},
 		{"zero header timeout", func(c *Config) { c.HTTP.ReadHeaderTimeout = 0 }},
@@ -308,6 +314,47 @@ func TestLoadDevelopmentDefaultsIssuerAndAudience(t *testing.T) {
 	}
 }
 
+// A real verifier's tokens carry the identity provider's iss and aud, so the
+// development fallback would reject every one of them.
+func TestLoadDevelopmentVerifierNeedsIssuerAndAudience(t *testing.T) {
+	for _, verifier := range []string{"FORGE_AUTH_JWKS_URL", "FORGE_AUTH_PUBLIC_KEY_PATH"} {
+		t.Run(verifier, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv("FORGE_ENV", EnvDevelopment)
+			t.Setenv(verifier, "https://issuer.example/jwks.json")
+			_, err := Load()
+			for _, name := range []string{"FORGE_AUTH_ISSUER", "FORGE_AUTH_AUDIENCE"} {
+				if err == nil || !strings.Contains(err.Error(), name) {
+					t.Errorf("err = %v, want one naming %s", err, name)
+				}
+			}
+			t.Setenv("FORGE_AUTH_ISSUER", "https://issuer.example/")
+			t.Setenv("FORGE_AUTH_AUDIENCE", "api")
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("load: %v", err)
+			}
+			if cfg.Auth.Issuer != "https://issuer.example/" || cfg.Auth.Audience != "api" {
+				t.Errorf("issuer/audience = %q/%q, want the configured values", cfg.Auth.Issuer, cfg.Auth.Audience)
+			}
+		})
+	}
+}
+
+// A non-positive TTL would mint a token that is already expired.
+func TestLoadDevelopmentRejectsNonPositiveDevTokenTTL(t *testing.T) {
+	for _, ttl := range []string{"0s", "-1h"} {
+		t.Run(ttl, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv("FORGE_ENV", EnvDevelopment)
+			t.Setenv("FORGE_AUTH_DEV_TOKEN_TTL", ttl)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "FORGE_AUTH_DEV_TOKEN_TTL") {
+				t.Fatalf("err = %v, want one naming FORGE_AUTH_DEV_TOKEN_TTL", err)
+			}
+		})
+	}
+}
+
 func TestLoadDevTokenSettings(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("FORGE_ENV", EnvDevelopment)
@@ -353,7 +400,7 @@ func TestLoadProductionRejectsDevTokenSettings(t *testing.T) {
 }
 
 func TestValidateCORSOrigins(t *testing.T) {
-	for _, origin := range []string{"https://app.example", "http://localhost:3000", "https://[::1]:8443", "chrome-extension://abcdef"} {
+	for _, origin := range []string{"https://app.example", "http://localhost:3000", "https://[::1]:8443", "chrome-extension://abcdef", "http://x:443", "https://x:80"} {
 		c := validConfig()
 		c.HTTP.CORSAllowedOrigins = []string{origin}
 		if err := c.Validate(); err != nil {
@@ -364,6 +411,7 @@ func TestValidateCORSOrigins(t *testing.T) {
 		"*", "https://app.example/", "https://app.example/path", "https://app.example?x=1",
 		"https://app.example?", "https://app.example#top", "https://app.example#", "app.example",
 		"//app.example", "https://user@app.example", "https://App.example", "https://", "mailto:a@app.example",
+		"https://a.example:443", "http://x:80", "http://x:", "https://[::1]:", "https://[::1]:443",
 	} {
 		c := validConfig()
 		c.HTTP.CORSAllowedOrigins = []string{origin}

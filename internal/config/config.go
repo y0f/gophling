@@ -99,7 +99,7 @@ type TelemetryConfig struct {
 //
 // Issuer and Audience have no envDefault: env substitutes a default for an
 // empty value too, which would let production boot on the placeholder. Load
-// fills them with devAuthName in development only.
+// fills them with devAuthName only in development without a verifier.
 type AuthConfig struct {
 	JWKSURL       string        `env:"JWKS_URL"`
 	PublicKeyPath string        `env:"PUBLIC_KEY_PATH"`
@@ -112,8 +112,11 @@ type AuthConfig struct {
 	DevScopes []string `env:"DEV_SCOPES" envSeparator:","`
 }
 
-// devAuthName is the issuer and audience development uses when none is set.
+// devAuthName is the issuer and audience development uses when none is set
+// and no verifier is configured.
 const devAuthName = "gophling"
+
+func (a AuthConfig) hasVerifier() bool { return a.JWKSURL != "" || a.PublicKeyPath != "" }
 
 type LogConfig struct {
 	Level  string `env:"LEVEL" envDefault:"info"`
@@ -135,11 +138,15 @@ func Load() (Config, error) {
 	cfg.Auth.DevRoles = trimList(cfg.Auth.DevRoles)
 	cfg.Auth.DevScopes = trimList(cfg.Auth.DevScopes)
 	if cfg.Env == EnvDevelopment {
-		if cfg.Auth.Issuer == "" {
-			cfg.Auth.Issuer = devAuthName
-		}
-		if cfg.Auth.Audience == "" {
-			cfg.Auth.Audience = devAuthName
+		// The fallback names only the ephemeral key's tokens; a real verifier's
+		// tokens carry their identity provider's values, so Validate asks for them.
+		if !cfg.Auth.hasVerifier() {
+			if cfg.Auth.Issuer == "" {
+				cfg.Auth.Issuer = devAuthName
+			}
+			if cfg.Auth.Audience == "" {
+				cfg.Auth.Audience = devAuthName
+			}
 		}
 		if len(cfg.Auth.DevRoles) == 0 {
 			cfg.Auth.DevRoles = []string{"admin"}
@@ -207,16 +214,25 @@ func (c Config) Validate() error {
 	if c.Auth.JWKSURL != "" && c.Auth.PublicKeyPath != "" {
 		errs = append(errs, errors.New("set only one of FORGE_AUTH_JWKS_URL and FORGE_AUTH_PUBLIC_KEY_PATH"))
 	}
-	if c.IsProduction() {
-		if c.Auth.JWKSURL == "" && c.Auth.PublicKeyPath == "" {
-			errs = append(errs, errors.New("production requires FORGE_AUTH_JWKS_URL or FORGE_AUTH_PUBLIC_KEY_PATH"))
+	// An empty value would switch the iss or aud check off.
+	if c.IsProduction() || c.Auth.hasVerifier() {
+		requirer := "production"
+		if !c.IsProduction() {
+			requirer = "a configured FORGE_AUTH_JWKS_URL or FORGE_AUTH_PUBLIC_KEY_PATH"
 		}
-		// An empty value would switch the iss or aud check off.
 		if strings.TrimSpace(c.Auth.Issuer) == "" {
-			errs = append(errs, errors.New("production requires FORGE_AUTH_ISSUER"))
+			errs = append(errs, fmt.Errorf("%s requires FORGE_AUTH_ISSUER, the iss of your identity provider's tokens", requirer))
 		}
 		if strings.TrimSpace(c.Auth.Audience) == "" {
-			errs = append(errs, errors.New("production requires FORGE_AUTH_AUDIENCE"))
+			errs = append(errs, fmt.Errorf("%s requires FORGE_AUTH_AUDIENCE, the aud your identity provider issues for this API", requirer))
+		}
+	}
+	if c.Env == EnvDevelopment && c.Auth.DevTokenTTL <= 0 {
+		errs = append(errs, fmt.Errorf("FORGE_AUTH_DEV_TOKEN_TTL must be > 0, got %s", c.Auth.DevTokenTTL))
+	}
+	if c.IsProduction() {
+		if !c.Auth.hasVerifier() {
+			errs = append(errs, errors.New("production requires FORGE_AUTH_JWKS_URL or FORGE_AUTH_PUBLIC_KEY_PATH"))
 		}
 		// Production never mints a development token, so a value here is a
 		// development setting that leaked into the deployment.
@@ -265,6 +281,13 @@ func validateOrigin(origin string) error {
 	if u.Scheme == "" || u.Hostname() == "" || u.User != nil || u.Opaque != "" || u.Path != "" ||
 		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.HasSuffix(origin, "#") {
 		return fmt.Errorf("%q: %s", origin, want)
+	}
+	// Browsers omit an empty or default port from Origin, so either would never match.
+	if strings.HasSuffix(u.Host, ":") {
+		return fmt.Errorf("%q: empty port; %s", origin, want)
+	}
+	if port := u.Port(); (u.Scheme == "http" && port == "80") || (u.Scheme == "https" && port == "443") {
+		return fmt.Errorf("%q: drop the default port %s, as browsers do", origin, port)
 	}
 	// Browsers send the scheme and host in lower case.
 	if origin != strings.ToLower(origin) {

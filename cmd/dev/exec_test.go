@@ -16,13 +16,15 @@ func TestHelperProcess(_ *testing.T) {
 		return
 	case "exit3":
 		os.Exit(3)
-	case "await-term":
-		term := make(chan os.Signal, 1)
-		signal.Notify(term, syscall.SIGTERM)
+	case "await-signal":
+		received := make(chan os.Signal, 1)
+		signal.Notify(received, os.Interrupt, syscall.SIGTERM)
 		if err := os.WriteFile(os.Getenv("DEV_TEST_READY"), nil, 0o600); err != nil {
 			os.Exit(2)
 		}
-		<-term
+		if <-received == os.Interrupt {
+			os.Exit(8)
+		}
 		os.Exit(7)
 	}
 	os.Exit(2)

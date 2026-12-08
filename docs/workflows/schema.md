@@ -24,4 +24,14 @@ reports the clash. Review rollback behavior before deployment, especially when
 it removes data.
 
 A passing build does not prove persistence: write the field and read it back
-from the real test database.
+from the real test database. To test a migration against existing rows, stop
+before it, insert rows, then apply the rest:
+
+```go
+pool, migrateRest := testutil.NewDBAtVersion(t, 4) // the version before yours
+// insert rows the old schema allows
+migrateRest(t)
+// assert the rows survived with the expected values
+```
+
+`internal/modules/widget/migration_integration_test.go` is an example.
