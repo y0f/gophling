@@ -310,7 +310,7 @@ func TestGenerateRejectsConflictingBranchMigrationsBeforeRunningTools(t *testing
 	if err == nil || !strings.Contains(err.Error(), "duplicate migration version 7") {
 		t.Fatalf("got %v, want migration conflict before missing tools", err)
 	}
-	if !strings.Contains(err.Error(), "00007_orders.sql") || !strings.Contains(err.Error(), "7_notes.sql") {
+	if !strings.Contains(err.Error(), "00007_orders.sql and 7_notes.sql; renumber the unapplied migration, then regenerate") {
 		t.Fatalf("conflict must identify both branches' files: %v", err)
 	}
 }
@@ -403,17 +403,56 @@ func TestDoctorChecksTheProjectGoMinimum(t *testing.T) {
 }
 
 func TestParseDotEnv(t *testing.T) {
-	got, err := parseDotEnv("# comment\n\nFORGE_ENV=development\nexport A = 'x y'\nB=\"q\"\nC=\r\nD=a=b\n")
+	src := "# comment\n\nFORGE_ENV=development\nexport A = 'x y'\nexport\tB=\"q\"\nC=\r\nD=a=b\n" +
+		"E=value # comment\nF=value\t# comment\nG=a#b\nH=\"keep # this\" # not this\n" +
+		"exportJ=1\nK= \"  padded  \"\n_L1=\n"
+	got, err := parseDotEnv(src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"FORGE_ENV=development", "A=x y", "B=q", "C=", "D=a=b"}
+	want := []string{
+		"FORGE_ENV=development", "A=x y", "B=q", "C=", "D=a=b",
+		"E=value", "F=value", "G=a#b", "H=keep # this",
+		"exportJ=1", "K=  padded  ", "_L1=",
+	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
-	for _, bad := range []string{"NOEQUALS", "=value", "A B=c"} {
+	for _, bad := range []string{
+		"NOEQUALS", "=value", "A B=c", "1A=x", "A-B=x", "A.B=x", "export =x",
+		"A=\"unterminated", "A='x'y", "Ä=x",
+	} {
 		if _, err := parseDotEnv(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+func TestLoadDotEnvKeepsTheEnvironmentFirst(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if env, err := loadDotEnv(".env"); err != nil || env != nil {
+		t.Fatalf("missing .env: got %q, %v", env, err)
+	}
+	writeFixture(t, ".env", "DEV_TEST_SET=file\nDEV_TEST_EMPTY=file\nDEV_TEST_UNSET=file # default\n")
+	t.Setenv("DEV_TEST_SET", "environment")
+	t.Setenv("DEV_TEST_EMPTY", "")
+	t.Setenv("DEV_TEST_UNSET", "")
+	if err := os.Unsetenv("DEV_TEST_UNSET"); err != nil {
+		t.Fatal(err)
+	}
+	env, err := loadDotEnv(".env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"DEV_TEST_UNSET=file"}; !slices.Equal(env, want) {
+		t.Fatalf("got %q, want %q", env, want)
+	}
+}
+
+func TestRunTakesNoArguments(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeFixture(t, "tools/go.mod", "module tools\n")
+	if err := run([]string{"run", "-race"}); err == nil || !strings.Contains(err.Error(), "takes no arguments") {
+		t.Fatalf("got %v", err)
 	}
 }

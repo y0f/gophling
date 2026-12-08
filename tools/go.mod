@@ -1,6 +1,6 @@
 module github.com/y0f/gophling/tools
 
-go 1.27.0
+go 1.26.11
 
 // The generators embed the OpenAPI spec compressed by this release, so the
 // output only matches CI (and every other machine) when they are built with

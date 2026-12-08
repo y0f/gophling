@@ -1,5 +1,5 @@
-// Command dev provides the same portable development checks to people and agents.
-// It uses only the standard library, so bootstrap needs Go and Git, not Task.
+// Command dev runs the same portable development tasks for people and agents.
+// It uses only the standard library, so bootstrap needs only Go and Git.
 package main
 
 import (
@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -23,16 +24,20 @@ import (
 
 var toolNames = []string{"golangci-lint", "oapi-codegen", "sqlc", "goimports", "govulncheck"}
 
-// toolModules are built separately so one tool's dependency upgrade cannot
-// break another tool's build. golangci-lint has its own module because it pins
-// hundreds of analyzers to exact versions.
+// Each tool module builds separately, so one tool's upgrade cannot move another's pins.
 var toolModules = []string{"tools", "tools/lint"}
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "dev:", err)
-		os.Exit(1)
+	err := run(os.Args[1:])
+	if err == nil {
+		return
 	}
+	fmt.Fprintln(os.Stderr, "dev:", err)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() > 0 {
+		os.Exit(exit.ExitCode())
+	}
+	os.Exit(1)
 }
 
 func run(args []string) error {
@@ -50,8 +55,6 @@ func run(args []string) error {
 			return err
 		}
 		return execute(nil, fmtCommand(args[1:])...)
-	case "run":
-		return withDotEnv(append([]string{"go", "run", "./cmd/api"}, args[1:]...))
 	case "migrate":
 		if len(args) == 1 {
 			args = append(args, "up")
@@ -62,6 +65,8 @@ func run(args []string) error {
 		return fmt.Errorf("%s takes no arguments", args[0])
 	}
 	switch args[0] {
+	case "run":
+		return withDotEnv([]string{"go", "run", "./cmd/api"})
 	case "bootstrap":
 		return bootstrap()
 	case "generate":
@@ -109,7 +114,7 @@ func run(args []string) error {
 		if err := runSteps(func(argv ...string) error { return execute(nil, argv...) }, steps...); err != nil {
 			return err
 		}
-		fmt.Println("Fast checks passed. Integration, race, vulnerabilities and containers were not checked; run go run ./cmd/dev ci for those gates.")
+		fmt.Println("Fast check passed. Integration, race, vulnerabilities and containers were not checked; run go run ./cmd/dev ci for those gates.")
 		return nil
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
@@ -121,8 +126,6 @@ type step struct {
 	argv []string
 }
 
-// runSteps runs every step so one check reports all failing steps. Each tool
-// prints its own output; the error only names the steps.
 func runSteps(run func(argv ...string) error, steps ...step) error {
 	var failed []string
 	for _, s := range steps {
@@ -143,12 +146,9 @@ func fmtCommand(targets []string) []string {
 	return append([]string{toolPath("golangci-lint"), "fmt"}, targets...)
 }
 
-// formatChanged runs only the formatters (never run --fix, which also applies
-// semantic linter fixes) on the Go files the working tree changed, because
-// golangci-lint fmt has no cache. It returns the files whose bytes changed.
+// formatChanged formats only changed Go files, since golangci-lint fmt has no
+// cache. It never uses --fix, which would also apply semantic linter fixes.
 func formatChanged() ([]string, error) {
-	// ls-files and diff --relative print paths relative to, and limited to,
-	// the project directory, which may sit inside a larger repository.
 	var lists [][]byte
 	for _, argv := range [][]string{
 		{"git", "ls-files", "-z", "--modified", "--others", "--exclude-standard"},
@@ -188,8 +188,6 @@ func formatChanged() ([]string, error) {
 	return changed, nil
 }
 
-// changedGoFiles merges NUL-separated path lists. Generated code belongs to
-// checkGenerated, and deleted files have nothing to format.
 func changedGoFiles(lists ...[]byte) []string {
 	var files []string
 	seen := map[string]bool{}
@@ -307,8 +305,7 @@ func generate() error {
 	return execute(nil, toolPath("oapi-codegen"), "--config", "api/oapi-codegen.yaml", "api/openapi.yaml")
 }
 
-// Separate worktrees may allocate the same next migration number. Detect that
-// merge conflict during the fast check, before sqlc or database access.
+// Separate worktrees may allocate the same next migration number.
 func checkMigrationVersions(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -328,16 +325,14 @@ func checkMigrationVersions(dir string) error {
 			continue
 		}
 		if previous, exists := versions[version]; exists {
-			return fmt.Errorf("duplicate migration version %d: %s and %s; renumber the unapplied branch migration, then regenerate", version, previous, entry.Name())
+			return fmt.Errorf("duplicate migration version %d: %s and %s; renumber the unapplied migration, then regenerate", version, previous, entry.Name())
 		}
 		versions[version] = entry.Name()
 	}
 	return nil
 }
 
-// checkGenerated compares content, rather than git's unstaged diff. This accepts
-// correctly generated changes before a commit and detects drift in staged,
-// unstaged, untracked, deleted, and newly created generated files alike.
+// checkGenerated compares content, not git's diff, so correct uncommitted output passes.
 func checkGenerated(dir string, regenerate func() error) error {
 	before, err := snapshot(dir)
 	if err != nil {
@@ -420,7 +415,7 @@ func fullChecks() error {
 			return err
 		}
 	}
-	fmt.Println("Full local checks passed. CI additionally checks the platform and Go-version matrices.")
+	fmt.Println("Full local checks passed. CI also tests the minimum supported Go release.")
 	return nil
 }
 
@@ -488,8 +483,7 @@ func checkGoVersion(running string) (string, error) {
 		if !goversion.IsValid(minimum) {
 			return "", errors.New("invalid Go version in go.mod")
 		}
-		// Development toolchains do not always have a comparable release
-		// version. The go command still enforces the module's go directive.
+		// Development builds may lack a comparable version; go enforces go.mod anyway.
 		if goversion.IsValid(running) && goversion.Compare(running, minimum) < 0 {
 			return minimum, fmt.Errorf("%s is older than project minimum %s; install a supported Go release or enable GOTOOLCHAIN=auto", running, minimum)
 		}
@@ -511,32 +505,40 @@ func probe(argv ...string) error {
 	return exec.CommandContext(ctx, argv[0], argv[1:]...).Run() //#nosec G204 G702 -- fixed diagnostic commands
 }
 
-// withDotEnv runs argv with the variables from .env, if it exists. Variables
-// already set in the environment win, so FORGE_X=y go run ./cmd/dev run works.
+// withDotEnv adds the .env variables that the environment does not already set.
 func withDotEnv(argv []string) error {
-	src, err := os.ReadFile(".env")
-	if errors.Is(err, fs.ErrNotExist) {
-		return execute(nil, argv...)
-	}
+	env, err := loadDotEnv(".env")
 	if err != nil {
 		return err
+	}
+	// Ctrl+C also reaches the child; outlive its drain so its logs precede the prompt.
+	signal.Notify(make(chan os.Signal, 1), os.Interrupt)
+	return execute(env, argv...)
+}
+
+func loadDotEnv(name string) ([]string, error) {
+	src, err := os.ReadFile(name) //#nosec G304 -- fixed project file
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	env, err := parseDotEnv(string(src))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var missing []string
+	var unset []string
 	for _, kv := range env {
 		key, _, _ := strings.Cut(kv, "=")
 		if _, set := os.LookupEnv(key); !set {
-			missing = append(missing, kv)
+			unset = append(unset, kv)
 		}
 	}
-	return execute(missing, argv...)
+	return unset, nil
 }
 
-// parseDotEnv reads KEY=VALUE lines, skipping blanks and # comments. A value
-// may be wrapped in matching single or double quotes; there is no expansion.
+// parseDotEnv keeps quoted values verbatim and strips " #" comments from unquoted ones.
 func parseDotEnv(src string) ([]string, error) {
 	var env []string
 	for i, line := range strings.Split(src, "\n") {
@@ -544,18 +546,53 @@ func parseDotEnv(src string) ([]string, error) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		key, value, ok := strings.Cut(strings.TrimPrefix(line, "export "), "=")
-		key = strings.TrimSpace(key)
-		if !ok || key == "" || strings.ContainsAny(key, " \t") {
-			return nil, fmt.Errorf(".env line %d: want KEY=VALUE", i+1)
+		if rest, ok := strings.CutPrefix(line, "export"); ok && rest != "" && (rest[0] == ' ' || rest[0] == '\t') {
+			line = strings.TrimSpace(rest)
 		}
-		value = strings.TrimSpace(value)
-		if n := len(value); n >= 2 && (value[0] == '"' || value[0] == '\'') && value[n-1] == value[0] {
-			value = value[1 : n-1]
+		key, value, ok := strings.Cut(line, "=")
+		key = strings.TrimSpace(key)
+		if !ok || !validEnvKey(key) {
+			return nil, fmt.Errorf(".env line %d: want KEY=VALUE with KEY matching [A-Za-z_][A-Za-z0-9_]*", i+1)
+		}
+		value, err := dotEnvValue(strings.TrimSpace(value))
+		if err != nil {
+			return nil, fmt.Errorf(".env line %d: %w", i+1, err)
 		}
 		env = append(env, key+"="+value)
 	}
 	return env, nil
+}
+
+func dotEnvValue(value string) (string, error) {
+	if value == "" {
+		return "", nil
+	}
+	if quote := value[0]; quote == '"' || quote == '\'' {
+		end := strings.IndexByte(value[1:], quote)
+		if end < 0 {
+			return "", fmt.Errorf("unterminated %c quote", quote)
+		}
+		if rest := strings.TrimSpace(value[end+2:]); rest != "" && !strings.HasPrefix(rest, "#") {
+			return "", fmt.Errorf("unexpected text after the quoted value: %s", rest)
+		}
+		return value[1 : end+1], nil
+	}
+	if i := strings.Index(value, " #"); i >= 0 {
+		value = value[:i]
+	}
+	if i := strings.Index(value, "\t#"); i >= 0 {
+		value = value[:i]
+	}
+	return strings.TrimSpace(value), nil
+}
+
+func validEnvKey(key string) bool {
+	for i, r := range key {
+		if r != '_' && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z') && (i == 0 || r < '0' || r > '9') {
+			return false
+		}
+	}
+	return key != ""
 }
 
 func execute(env []string, argv ...string) error {

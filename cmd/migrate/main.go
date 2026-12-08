@@ -3,7 +3,7 @@
 //
 // Usage:
 //
-//	migrate up        # apply all pending migrations
+//	migrate [up]      # apply all pending migrations
 //	migrate down      # roll back the most recent migration
 //	migrate status    # show applied and pending migrations
 //	migrate version   # print the current schema version
@@ -25,32 +25,40 @@ import (
 	"github.com/y0f/gophling/v2/migrations"
 )
 
+const usage = "usage: migrate [up|down|status|version]"
+
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:]); err != nil {
 		log.Fatalf("migrate: %v", err)
 	}
 }
 
-func run() error {
-	command := "up"
-	if len(os.Args) > 1 {
-		command = os.Args[1]
+func parseCommand(args []string) (string, error) {
+	switch {
+	case len(args) == 0:
+		return "up", nil
+	case len(args) > 1:
+		return "", fmt.Errorf("unexpected arguments %q; %s", args[1:], usage)
 	}
-	switch command {
+	switch args[0] {
 	case "up", "down", "status", "version":
-	default:
-		return fmt.Errorf("unknown command %q (want up, down, status or version)", command)
+		return args[0], nil
 	}
+	return "", fmt.Errorf("unknown command %q; %s", args[0], usage)
+}
 
-	// Only the database settings are read: a migration job must not need the
-	// API's auth or admin secrets just to pass the full config validation.
+func run(args []string) error {
+	command, err := parseCommand(args)
+	if err != nil {
+		return err
+	}
+	// Only the database settings are read, so a migration job needs no API secrets.
 	var dbCfg config.DatabaseConfig
 	if err := env.ParseWithOptions(&dbCfg, env.Options{Prefix: "FORGE_DB_"}); err != nil {
 		return fmt.Errorf("parse environment: %w", err)
 	}
-	// DatabaseConfig defaults the URL to the local development database, so
-	// the field is never empty; check the variable itself, or a migration job
-	// deployed without it would quietly migrate localhost instead of failing.
+	// The config defaults the URL to the development database; without this check
+	// a job deployed without the variable would quietly migrate localhost.
 	if os.Getenv("FORGE_DB_URL") == "" {
 		return errors.New("FORGE_DB_URL is required")
 	}

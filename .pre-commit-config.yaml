@@ -14,5 +14,5 @@ repos:
         name: go run ./cmd/dev check
         entry: go run ./cmd/dev check
         language: system
-        types: [go]
+        files: '\.(go|sql|ya?ml)$'
         pass_filenames: false
