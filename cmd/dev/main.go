@@ -337,7 +337,7 @@ func generate() error {
 // sqlcQueries lists the queries entries of sqlc.yaml, the same inputs sqlc
 // reads, so generate runs sqlc exactly when sqlc has something to build.
 func sqlcQueries(path string) ([]string, error) {
-	src, err := os.ReadFile(path)
+	src, err := os.ReadFile(filepath.Clean(path))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
