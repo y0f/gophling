@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"strings"
 	"testing"
 	"time"
 
@@ -109,6 +110,25 @@ func TestDevIssuerRoundTrip(t *testing.T) {
 	}
 	if len(claims.Roles) != 1 || claims.Roles[0] != "admin" {
 		t.Errorf("roles = %v, want [admin]", claims.Roles)
+	}
+}
+
+func TestDevIssuerMintsScopes(t *testing.T) {
+	verifier, issuer, err := NewVerifier(context.Background(), Settings{Issuer: "forge", Audience: "forge"}, true)
+	if err != nil {
+		t.Fatalf("new verifier: %v", err)
+	}
+	token, err := issuer.MintWithScopes("user-1", []string{"viewer"}, []string{"widgets:write", "notes:write"}, time.Hour)
+	if err != nil {
+		t.Fatalf("mint: %v", err)
+	}
+	claims, err := verifier.Verify(context.Background(), token)
+	if err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	p := claims.principal()
+	if strings.Join(p.Roles, ",") != "viewer" || strings.Join(p.Scopes, ",") != "widgets:write,notes:write" {
+		t.Errorf("roles/scopes = %v/%v, want [viewer]/[widgets:write notes:write]", p.Roles, p.Scopes)
 	}
 }
 

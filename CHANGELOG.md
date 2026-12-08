@@ -25,7 +25,7 @@
 - The default service name, JWT issuer, and audience are `gophling`, renamed to
   the project name by `forge new`.
 - Breaking: production refuses to start when `FORGE_AUTH_ISSUER` or
-  `FORGE_AUTH_AUDIENCE` is empty, or unless exactly one of
+  `FORGE_AUTH_AUDIENCE` is unset or empty (only development defaults them), or unless exactly one of
   `FORGE_AUTH_JWKS_URL` and `FORGE_AUTH_PUBLIC_KEY_PATH` is set.
 - The Compose file moved from `deployments/docker-compose.yml` to
   `compose.yaml`. Its `name:` is still the project name; existing volumes are
@@ -49,7 +49,18 @@
 - The API and admin listeners fail startup when they cannot bind, and log
   "listening" only once bound.
 - `go run ./cmd/dev run` and `migrate` build the binary and run it, so Ctrl+C
-  and SIGTERM reach the process. `migrate` honours `FORGE_DB_CONNECT_TIMEOUT`.
+  reaches the process and a SIGTERM sent to dev is passed on. `go run` itself
+  does not pass SIGTERM on: for a supervised run, build dev first
+  (`go build -o bin/ ./cmd/dev && bin/dev run`). `migrate` honours
+  `FORGE_DB_CONNECT_TIMEOUT`.
+- `FORGE_AUTH_DEV_ROLES` and `FORGE_AUTH_DEV_SCOPES` (development only,
+  comma-separated) set the roles and scopes of the logged development token.
+- Releases ship Linux amd64 and arm64 archives only.
+- CI: `docker-e2e` is folded into `image`, which runs the end-to-end test on the
+  Compose-built image; `build` compiles for linux/arm64; `generate` runs
+  `dev generate-check`.
+- Bootstrap builds each tool module with its own pinned toolchain, and an
+  application dependency bump no longer rebuilds the tools.
 - `go run ./cmd/dev migrate` accepts only `up`, `down`, `status`, and
   `version`.
 - CI: the `generated-api` job is now `generator`; update required checks that

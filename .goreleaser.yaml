@@ -20,7 +20,8 @@ builds:
       - -trimpath
     ldflags:
       - -s -w -X github.com/y0f/gophling/v2/internal/config.version={{ .Version }}
-    goos: [linux, darwin, windows]
+    # A server deployed as a container: Linux only.
+    goos: [linux]
     goarch: [amd64, arm64]
   - id: migrate
     main: ./cmd/migrate
@@ -31,16 +32,13 @@ builds:
       - -trimpath
     ldflags:
       - -s -w -X github.com/y0f/gophling/v2/internal/config.version={{ .Version }}
-    goos: [linux, darwin, windows]
+    goos: [linux]
     goarch: [amd64, arm64]
 
 archives:
   - id: default
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    format_overrides:
-      - goos: windows
-        formats: [zip]
 
 checksum:
   name_template: checksums.txt

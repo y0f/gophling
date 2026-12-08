@@ -26,8 +26,10 @@ func TestDockerAPI(t *testing.T) {
 	root := filepath.Clean(filepath.Join(filepath.Dir(file), "../.."))
 	project := fmt.Sprintf("forge-e2e-%d", time.Now().UnixNano())
 	// Let Docker assign both ports: a reserved port can be taken by a parallel
-	// test before Compose binds it. Ambient settings must not export traces.
-	env := append(os.Environ(), "FORGE_DEV_API_PORT=0", "FORGE_DEV_DB_PORT=0", "FORGE_OTEL_OTLP_ENDPOINT=")
+	// test before Compose binds it. Ambient settings, including a developer's
+	// .env, must not export traces or narrow the logged token's grants.
+	env := append(os.Environ(), "FORGE_DEV_API_PORT=0", "FORGE_DEV_DB_PORT=0", "FORGE_OTEL_OTLP_ENDPOINT=",
+		"FORGE_AUTH_DEV_ROLES=", "FORGE_AUTH_DEV_SCOPES=")
 	docker := func(args ...string) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()

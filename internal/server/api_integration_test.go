@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -26,7 +25,7 @@ import (
 func newTestServer(t *testing.T) (*httptest.Server, string, *auth.DevIssuer) {
 	t.Helper()
 	pool := testutil.NewDB(t)
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 
 	telemetry, err := observability.Setup(context.Background(), observability.TelemetryConfig{ServiceName: "test"})
 	if err != nil {

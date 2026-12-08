@@ -37,6 +37,7 @@ var (
 // start launches one Postgres container per test binary and migrates a
 // template database.
 func start(ctx context.Context) {
+	// Same digest as compose.yaml and .github/workflows/ci.yml; bump all three.
 	container, err := postgres.Run(ctx, "postgres:18-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395",
 		postgres.WithDatabase("postgres"),
 		postgres.WithUsername("forge"),

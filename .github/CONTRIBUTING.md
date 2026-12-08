@@ -21,9 +21,13 @@ go run ./cmd/dev ci
 ```
 
 It adds the vulnerability scan, race, integration and Docker end-to-end tests,
-the generator test, and the container checks to the fast check. CI also runs
-the tests with the minimum Go version. See
-[testing](../docs/workflows/testing.md) for focused checks.
+and the container checks to the fast check. CI also runs the tests with the
+minimum Go version. See [testing](../docs/workflows/testing.md) for focused
+checks.
+<!-- forge:scaffold -->
+In this repository it also runs the `forge new` generator test, which projects
+created from it do not have.
+<!-- /forge:scaffold -->
 
 If you change SQL or the OpenAPI spec, run `go run ./cmd/dev generate` and
 commit the output. CI fails when `internal/gen` is out of date.

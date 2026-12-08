@@ -4,6 +4,11 @@ run:
   timeout: 5m
   # Worktrees can verify independent changes at the same time.
   allow-parallel-runners: true
+  # Lint the tagged test files too; untagged runs never compile them.
+  build-tags:
+    - integration
+    - e2e
+    - generator
 
 linters:
   default: standard

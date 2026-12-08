@@ -79,7 +79,7 @@ func run() error {
 		return err
 	}
 	if devIssuer != nil {
-		token, mintErr := devIssuer.Mint("dev-user", []string{"admin"}, cfg.Auth.DevTokenTTL)
+		token, mintErr := devIssuer.MintWithScopes("dev-user", cfg.Auth.DevRoles, cfg.Auth.DevScopes, cfg.Auth.DevTokenTTL)
 		if mintErr != nil {
 			return mintErr
 		}
@@ -92,8 +92,10 @@ func run() error {
 	// needs to vary per environment.
 	idemStore := idempotency.NewStore(pool, 24*time.Hour)
 
-	// Everything that can fail runs before the workers start, so an early
-	// return never leaves them running against a pool about to close.
+	// Setup that can fail runs before the workers start, so its early return
+	// never leaves them running against a pool about to close. server.Run binds
+	// the port after they start; if that fails, the workers are cancelled and
+	// waited for below, like on any other exit.
 	health := server.NewHealth(pool)
 	router, err := server.NewRouter(server.RouterDeps{
 		Logger:        logger,

@@ -73,8 +73,9 @@ jobs:
           cache-dependency-path: go.sum
       - run: go test -tags integration -race -count=1 ./...
 
-  # Bootstrap, regenerate and run the fast checks from a clean checkout, then
-  # fail if generation changed any tracked file.
+  # Bootstrap and regenerate from a clean checkout, then fail if generation
+  # changed any tracked file. The lint and test jobs cover the rest of
+  # `dev check`.
   generate:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -93,7 +94,7 @@ jobs:
       # Bootstrap builds the generators with the toolchain pinned in
       # tools/go.mod, even when the runner has a newer Go patch.
       - run: go run ./cmd/dev bootstrap
-      - run: go run ./cmd/dev check
+      - run: go run ./cmd/dev generate-check
       - run: git diff --exit-code
 
   integration-external:
@@ -102,7 +103,7 @@ jobs:
     services:
       postgres:
         # Dependabot does not track service images: bump this digest together
-        # with the postgres image in compose.yaml.
+        # with the postgres image in compose.yaml and internal/testutil/postgres.go.
         image: postgres:18-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
         env:
           POSTGRES_USER: forge_test
@@ -125,20 +126,7 @@ jobs:
           cache-dependency-path: go.sum
       - run: go test -tags integration -race -count=1 ./...
 
-  docker-e2e:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.27.x"
-          cache-dependency-path: go.sum
-      - run: go test -tags e2e -count=1 -timeout 15m ./cmd/api
-
+  # forge:scaffold
   generator:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -156,22 +144,28 @@ jobs:
             tools/lint/go.sum
       - run: go run ./cmd/dev bootstrap
       - run: go test -tags generator -count=1 ./cmd/forge
+  # /forge:scaffold
 
+  # Builds deployments/Dockerfile through Compose and runs the end-to-end test
+  # against that image and its migrations, so a base-image bump or a broken
+  # build stage cannot reach main. The image is never pushed from CI.
   image:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Nothing else builds deployments/Dockerfile, so a base-image bump or a
-      # broken build stage would otherwise reach main unnoticed. Build only, the
-      # image is never pushed from CI.
-      - run: docker build -f deployments/Dockerfile -t api:ci .
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.x"
+          cache-dependency-path: go.sum
+      - run: go test -tags e2e -count=1 -timeout 15m ./cmd/api
 
-  # Its own job so a broken deployments/Dockerfile does not mask the compose
-  # signal: the two are most likely to be touched in the same PR.
+  # Its own job so a broken deployments/Dockerfile, which fails the image job,
+  # does not mask the compose signal: the two are most likely to be touched in
+  # the same PR.
   compose:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -225,6 +219,8 @@ jobs:
       - run: ./bin/govulncheck -C tools tool
       - run: ./bin/govulncheck -C tools/lint tool
 
+  # The other jobs compile for linux/amd64; this one compiles everything for
+  # linux/arm64, the other platform releases ship.
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -238,3 +234,7 @@ jobs:
           go-version: "1.27.x"
           cache-dependency-path: go.sum
       - run: go build ./...
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: arm64

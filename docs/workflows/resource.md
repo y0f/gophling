@@ -38,8 +38,11 @@ For a database started alone with `docker compose up -d postgres`, copy
 The logged development token has the `admin` role. For local Note writes, add
 `notes:write` to that role's existing grants in `internal/auth/principal.go`
 (create the entry if absent), then rebuild the stack or restart
-`go run ./cmd/dev run`. New resources receive no automatic role grants. See
-[authorization](authorization.md) for other policies.
+`go run ./cmd/dev run`. Each start generates a new key and token, so copy the
+new token from the logs. To try the write before granting it in code, set
+`FORGE_AUTH_DEV_SCOPES=notes:write` in `.env` instead. New resources receive no
+automatic role grants. See [authorization](authorization.md) for other
+policies.
 
 Do not edit `internal/gen`. Module files outside that directory are ordinary
 application code. The route must appear in `/openapi.yaml` and work through
