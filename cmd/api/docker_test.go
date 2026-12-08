@@ -25,10 +25,9 @@ func TestDockerAPI(t *testing.T) {
 	_, file, _, _ := runtime.Caller(0)
 	root := filepath.Clean(filepath.Join(filepath.Dir(file), "../.."))
 	project := fmt.Sprintf("forge-e2e-%d", time.Now().UnixNano())
-	// Let Docker assign both ports. A listen/close reservation can be taken by
-	// another parallel test before Compose binds it. Ambient observability
-	// settings must not start sidecars with shared ports or remote exporters.
-	env := append(os.Environ(), "FORGE_DEV_API_PORT=0", "FORGE_DEV_DB_PORT=0", "COMPOSE_PROFILES=", "FORGE_OTEL_OTLP_ENDPOINT=")
+	// Let Docker assign both ports: a reserved port can be taken by a parallel
+	// test before Compose binds it. Ambient settings must not export traces.
+	env := append(os.Environ(), "FORGE_DEV_API_PORT=0", "FORGE_DEV_DB_PORT=0", "FORGE_OTEL_OTLP_ENDPOINT=")
 	docker := func(args ...string) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
@@ -38,7 +37,7 @@ func TestDockerAPI(t *testing.T) {
 		return string(out), err
 	}
 	compose := func(args ...string) (string, error) {
-		return docker(append([]string{"compose", "-p", project, "-f", "deployments/docker-compose.yml"}, args...)...)
+		return docker(append([]string{"compose", "-p", project, "-f", "compose.yaml"}, args...)...)
 	}
 	t.Cleanup(func() {
 		if out, err := compose("down", "--volumes", "--remove-orphans"); err != nil {

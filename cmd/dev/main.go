@@ -412,9 +412,9 @@ func fullChecks() error {
 		{"go", "test", "-tags", "integration", "-race", "-count=1", "./..."},
 		{"go", "test", "-tags", "e2e", "-count=1", "-timeout", "15m", "./cmd/api"},
 		{"go", "test", "-tags", "generator", "-count=1", "./cmd/forge"},
-		{"docker", "compose", "-f", "deployments/docker-compose.yml", "--profile", "*", "config", "--quiet"},
-		{"docker", "compose", "-f", "deployments/docker-compose.yml", "--profile", "*", "pull", "--quiet"},
-		{"docker", "build", "-f", "deployments/Dockerfile", "-t", "gophling:check", "."},
+		{"docker", "compose", "config", "--quiet"},
+		{"docker", "compose", "pull", "--quiet"},
+		{"docker", "build", "-f", "deployments/Dockerfile", "-t", "api:check", "."},
 	}...) {
 		if err := execute([]string{"CGO_ENABLED=1"}, command...); err != nil {
 			return err

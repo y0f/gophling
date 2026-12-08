@@ -24,7 +24,7 @@ services:
 
   migrate:
     build:
-      context: ..
+      context: .
       dockerfile: deployments/Dockerfile
     entrypoint: ["/migrate"]
     command: ["up"]
@@ -39,7 +39,7 @@ services:
     # Allow readiness drain, in-flight requests and worker/telemetry shutdown.
     stop_grace_period: 40s
     build:
-      context: ..
+      context: .
       dockerfile: deployments/Dockerfile
     environment:
       FORGE_ENV: development

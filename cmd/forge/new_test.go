@@ -11,15 +11,15 @@ import (
 func TestRewriteProject(t *testing.T) {
 	root := t.TempDir()
 	files := map[string]string{
-		"go.mod":                         "module " + moduleName + "\n",
-		"tools/go.mod":                   "module " + scaffoldToolsModule + "\n",
-		"tools/lint/go.mod":              "module " + scaffoldToolsModule + "/lint\n",
-		"cmd/api/main.go":                "import \"" + moduleName + "/internal/config\"\n",
-		"README.md":                      "# gophling\n\n<!-- forge:scaffold -->\nbadges\n<!-- /forge:scaffold -->\n\n## Start\n",
-		"deployments/docker-compose.yml": "name: forge\n",
-		"LICENSE":                        "MIT License\n\nCopyright (c) 2026 y0f\n\nPermission\n",
-		"CHANGELOG.md":                   "scaffold releases\n",
-		"docs/assets/gophling.png":       "\x00png",
+		"go.mod":                   "module " + moduleName + "\n",
+		"tools/go.mod":             "module " + scaffoldToolsModule + "\n",
+		"tools/lint/go.mod":        "module " + scaffoldToolsModule + "/lint\n",
+		"cmd/api/main.go":          "import \"" + moduleName + "/internal/config\"\n",
+		"README.md":                "# gophling\n\n<!-- forge:scaffold -->\nbadges\n<!-- /forge:scaffold -->\n\n## Start\n",
+		"compose.yaml":             "name: forge\n",
+		"LICENSE":                  "MIT License\n\nCopyright (c) 2026 y0f\n\nPermission\n",
+		"CHANGELOG.md":             "scaffold releases\n",
+		"docs/assets/gophling.png": "\x00png",
 	}
 	for name, content := range files {
 		p := filepath.Join(root, filepath.FromSlash(name))
@@ -50,7 +50,7 @@ func TestRewriteProject(t *testing.T) {
 			t.Errorf("%s = %q, want %q", name, got, content)
 		}
 	}
-	compose, err := os.ReadFile(filepath.Join(root, "deployments", "docker-compose.yml"))
+	compose, err := os.ReadFile(filepath.Join(root, "compose.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
