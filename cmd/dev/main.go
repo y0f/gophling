@@ -448,9 +448,9 @@ func fullCommands() [][]string {
 	commands = append(commands,
 		[]string{"go", "test", "-race", "-shuffle=on", "./..."},
 		// Each integration test binary starts its own Postgres container;
-		// -p=4 bounds them, matching the 4 CPUs of the CI runner, so Docker
-		// Desktop is not asked for one container per core at once.
-		[]string{"go", "test", "-tags", "integration", "-race", "-count=1", "-p=4", "./..."},
+		// -p=2 keeps Docker Desktop from starting many at once, as the
+		// testing guide advises.
+		[]string{"go", "test", "-tags", "integration", "-race", "-count=1", "-p=2", "./..."},
 		[]string{"go", "test", "-tags", "e2e", "-count=1", "-timeout", "15m", "./cmd/api"},
 	)
 	if _, err := os.Stat(generatorTest); err == nil {
