@@ -4,18 +4,22 @@ package httpjson
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/y0f/gophling/v2/internal/platform/problem"
 )
 
-// Write marshals rather than streams so the bytes are exactly what an
-// idempotent replay stores and serves back: json.Encoder would append a
-// newline the stored copy does not have.
+// Write marshals rather than streams so the bytes match what an idempotent
+// replay stores: json.Encoder would append a newline.
 func Write(w http.ResponseWriter, status int, v any) {
 	body, err := json.Marshal(v)
 	if err != nil {
+		// Without the request there is no trace ID or instance to attach.
+		slog.Error("encode JSON response", slog.Any("error", err))
+		w.Header().Set("Content-Type", problem.ContentType)
 		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(problem.New(http.StatusInternalServerError, "internal server error"))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -23,8 +27,7 @@ func Write(w http.ResponseWriter, status int, v any) {
 	_, _ = w.Write(body)
 }
 
-// BodyError maps a body-read error to 413 when the configured size cap was
-// exceeded, and to 400 otherwise.
+// BodyError maps a body-read error to 413 for the size cap and 400 otherwise.
 func BodyError(w http.ResponseWriter, r *http.Request, err error, badRequestMsg string) {
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {

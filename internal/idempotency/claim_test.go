@@ -26,7 +26,7 @@ func TestNewClaim(t *testing.T) {
 	for _, tc := range []struct {
 		name, subject, key, wantDetail string
 	}{
-		{"overlong key", "alice", strings.Repeat("k", maxKeyLen+1), "Idempotency-Key exceeds 255 characters"},
+		{"overlong key", "alice", strings.Repeat("k", maxKeyLen+1), "Idempotency-Key exceeds 255 bytes"},
 		// Keys are namespaced by subject, so a token without one would share a
 		// key space with every other subject-less caller.
 		{"empty subject", "", "k", "Idempotency-Key requires a token with a subject (sub) claim"},

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -69,5 +70,36 @@ func TestDocsPagePointsAtSpec(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `data-url="/openapi.yaml"`) {
 		t.Error("docs page does not reference /openapi.yaml")
+	}
+}
+
+// The CDN script must be pinned, integrity-checked, and the only script the
+// page's policy allows.
+func TestDocsScriptIsPinnedAndCovered(t *testing.T) {
+	rec := httptest.NewRecorder()
+	newRouter(t).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/docs", nil))
+	tag := regexp.MustCompile(`<script src="([^"]+)" integrity="(sha384-[A-Za-z0-9+/=]{64})" crossorigin="anonymous"></script>`).
+		FindStringSubmatch(rec.Body.String())
+	if tag == nil {
+		t.Fatalf("no script tag with a sha384 integrity and crossorigin=anonymous: %s", rec.Body.String())
+	}
+	src := tag[1]
+	if !regexp.MustCompile(`^https://cdn\.jsdelivr\.net/npm/@scalar/api-reference@\d+\.\d+\.\d+/`).MatchString(src) {
+		t.Errorf("script %q is not pinned to an exact version", src)
+	}
+	csp := rec.Header().Get("Content-Security-Policy")
+	directives := map[string]string{}
+	for _, d := range strings.Split(csp, ";") {
+		name, value, _ := strings.Cut(strings.TrimSpace(d), " ")
+		directives[name] = value
+	}
+	if directives["default-src"] != "'none'" {
+		t.Errorf("default-src = %q, want 'none' (csp %q)", directives["default-src"], csp)
+	}
+	if directives["script-src"] != src {
+		t.Errorf("script-src = %q, want only %q", directives["script-src"], src)
+	}
+	if directives["frame-ancestors"] != "'none'" {
+		t.Errorf("frame-ancestors = %q, want 'none'", directives["frame-ancestors"])
 	}
 }

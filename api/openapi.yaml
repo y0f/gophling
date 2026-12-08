@@ -39,7 +39,7 @@ paths:
       security:
         - bearerAuth: []
       description: |
-        Send an Idempotency-Key header (up to 255 characters) to make the
+        Send an Idempotency-Key header (up to 255 bytes) to make the
         request safe to retry. A retry with the same key and body replays the
         stored response with `Idempotency-Replayed: true`; reusing the key for a
         different body is a 409. Only this operation honors the header.

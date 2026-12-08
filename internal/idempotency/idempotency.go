@@ -1,9 +1,6 @@
-// Package idempotency stores and replays responses to create requests keyed by
-// a client-supplied Idempotency-Key, so retries do not duplicate side effects.
-// The key is written in the same transaction as the state change it guards,
-// which makes concurrent retries safe as well as sequential ones. This package
-// owns lookup, hashing, and the time-to-live, and in claim.go the HTTP side a
-// resource's create shares: claiming a key, replaying, and storing a response.
+// Package idempotency stores and replays create responses keyed by an
+// Idempotency-Key. The key is written in the transaction it guards, which makes
+// concurrent retries safe as well as sequential ones.
 package idempotency
 
 import (
@@ -21,11 +18,9 @@ import (
 	db "github.com/y0f/gophling/v2/internal/gen/db"
 )
 
-// ErrConflict is returned when a key is reused with a different request body,
-// which the caller should surface as HTTP 409.
+// ErrConflict means the key was reused for a different request (HTTP 409).
 var ErrConflict = errors.New("idempotency key reused with a different request")
 
-// Record is a previously stored response.
 type Record struct {
 	Status int
 	Body   []byte
@@ -40,8 +35,8 @@ func NewStore(pool *pgxpool.Pool, ttl time.Duration) *Store {
 	return &Store{pool: pool, ttl: ttl}
 }
 
-// Hash derives the request fingerprint compared across retries of a key. Each
-// part is length-prefixed so that part boundaries cannot alias.
+// Hash fingerprints a request. Parts are length-prefixed so their boundaries
+// cannot alias.
 func Hash(parts ...[]byte) string {
 	h := sha256.New()
 	var length [8]byte
@@ -53,8 +48,8 @@ func Hash(parts ...[]byte) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Lookup returns the stored response for key. If the key exists but was stored
-// for a different request fingerprint, it returns ErrConflict.
+// Lookup returns the stored response for key, nil if there is none, or
+// ErrConflict if it was stored for a different request.
 func (s *Store) Lookup(ctx context.Context, key, requestHash string) (*Record, error) {
 	row, err := db.New(s.pool).GetIdempotencyKey(ctx, key)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -69,8 +64,7 @@ func (s *Store) Lookup(ctx context.Context, key, requestHash string) (*Record, e
 	return &Record{Status: int(row.ResponseStatus), Body: row.ResponseBody}, nil
 }
 
-// PurgeExpired deletes keys whose TTL has passed and returns how many were
-// removed. Run it periodically so the table does not grow without bound.
+// PurgeExpired deletes expired keys and returns how many were removed.
 func (s *Store) PurgeExpired(ctx context.Context) (int64, error) {
 	n, err := db.New(s.pool).PurgeExpiredIdempotencyKeys(ctx)
 	if err != nil {

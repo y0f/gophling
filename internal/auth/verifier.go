@@ -16,8 +16,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// Claims is the JWT payload. roles drives RBAC; scope is an optional OAuth2
-// space-delimited scope string that is merged into the principal's scopes.
+// Claims is the JWT payload; Scope is an OAuth2 space-delimited scope list.
 type Claims struct {
 	jwt.RegisteredClaims
 	Roles []string `json:"roles,omitempty"`
@@ -32,13 +31,10 @@ func (c *Claims) principal() Principal {
 	return Principal{Subject: c.Subject, Roles: c.Roles, Scopes: scopes}
 }
 
-// Verifier validates a bearer token and returns its claims.
 type Verifier interface {
 	Verify(ctx context.Context, token string) (*Claims, error)
 }
 
-// Settings configures verifier selection without depending on the config
-// package.
 type Settings struct {
 	JWKSURL       string
 	PublicKeyPath string
@@ -88,8 +84,7 @@ func (v *jwksVerifier) Verify(_ context.Context, token string) (*Claims, error) 
 	return claims, nil
 }
 
-// DevIssuer mints tokens with the ephemeral key generated when no verifier is
-// configured in development. It must never be enabled in production.
+// DevIssuer mints tokens with the ephemeral development key.
 type DevIssuer struct {
 	key      *rsa.PrivateKey
 	issuer   string
@@ -111,9 +106,8 @@ func (d *DevIssuer) Mint(subject string, roles []string, ttl time.Duration) (str
 	return jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(d.key)
 }
 
-// NewVerifier selects a verifier from settings. Precedence: JWKS (OIDC), then a
-// static RSA public key, then an ephemeral development key. In any environment
-// other than development, one of the first two must be configured.
+// NewVerifier uses JWKS, else the static RSA key, else, in development only,
+// an ephemeral key. Config rejects setting both JWKS and the static key.
 func NewVerifier(ctx context.Context, s Settings, development bool) (Verifier, *DevIssuer, error) {
 	parser := newParser(s)
 
@@ -146,8 +140,7 @@ func NewVerifier(ctx context.Context, s Settings, development bool) (Verifier, *
 }
 
 func loadRSAPublicKey(path string) (*rsa.PublicKey, error) {
-	// path is operator-provided configuration, not user input.
-	raw, err := os.ReadFile(path) //#nosec G304
+	raw, err := os.ReadFile(path) //#nosec G304 -- operator-provided configuration
 	if err != nil {
 		return nil, fmt.Errorf("read public key: %w", err)
 	}

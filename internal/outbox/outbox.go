@@ -1,6 +1,5 @@
-// Package outbox implements the transactional outbox pattern. Events are
-// written to outbox_messages in the same transaction as the state change that
-// produced them, then a relay publishes them at-least-once and marks them sent.
+// Package outbox implements the transactional outbox: events are written in
+// the transaction that produced them, then a relay publishes them at least once.
 package outbox
 
 import (
@@ -13,15 +12,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-
-	"github.com/y0f/gophling/v2/internal/platform/database"
-
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	db "github.com/y0f/gophling/v2/internal/gen/db"
+	"github.com/y0f/gophling/v2/internal/platform/database"
 )
 
-// Message is a domain event awaiting publication.
 type Message struct {
 	ID          int64
 	AggregateID uuid.UUID
@@ -29,14 +25,13 @@ type Message struct {
 	Payload     []byte
 }
 
-// Publisher delivers a message to the outside world (a broker, webhook, etc.).
-// Delivery is at-least-once, so consumers must be idempotent.
+// Publisher delivers a message to a broker or webhook. Delivery is at least
+// once, so consumers must be idempotent.
 type Publisher interface {
 	Publish(ctx context.Context, msg Message) error
 }
 
-// LogPublisher is the default Publisher. It records the event and is meant to
-// be replaced with a real broker (NATS, Kafka) in a deployed service.
+// LogPublisher only logs the event; replace it with a real broker.
 type LogPublisher struct{ Logger *slog.Logger }
 
 func (p LogPublisher) Publish(ctx context.Context, msg Message) error {
@@ -47,13 +42,11 @@ func (p LogPublisher) Publish(ctx context.Context, msg Message) error {
 	return nil
 }
 
-// Enqueue writes an event inside an existing transaction. Call it from the same
-// tx that persists the aggregate change.
+// Enqueue writes an event in the transaction that persists the change.
 func Enqueue(ctx context.Context, tx pgx.Tx, aggregateID uuid.UUID, eventType string, payload []byte) error {
 	return db.New(tx).EnqueueOutboxMessage(ctx, aggregateID, eventType, payload)
 }
 
-// Relay polls for unpublished messages and publishes them.
 type Relay struct {
 	pool      *pgxpool.Pool
 	publisher Publisher
@@ -66,14 +59,11 @@ func NewRelay(pool *pgxpool.Pool, publisher Publisher, logger *slog.Logger, batc
 	return &Relay{pool: pool, publisher: publisher, logger: logger, batchSize: batchSize, interval: interval}
 }
 
-// maxErrorBytes bounds the publisher error stored in last_error.
 const maxErrorBytes = 2048
 
-// storableError turns a publisher error into text Postgres always accepts. A
-// TEXT column rejects NUL bytes and invalid UTF-8, which a broker error that
-// echoes payload bytes can contain, and a failed RecordOutboxFailure rolls back
-// the whole batch: the messages already published would be sent again on every
-// tick while the rejected one never backs off.
+// storableError strips what a TEXT column rejects (NUL, invalid UTF-8). If
+// recording the failure failed, the whole batch would roll back and its
+// published messages would be resent on every tick.
 func storableError(err error) string {
 	msg := strings.ReplaceAll(err.Error(), "\x00", "")
 	if len(msg) > maxErrorBytes {
@@ -82,13 +72,11 @@ func storableError(err error) string {
 	return strings.ToValidUTF8(msg, "?")
 }
 
-// purgeBatchSize bounds how many rows one purge statement deletes, keeping
-// each delete transaction (and its locks and WAL) short.
+// purgeBatchSize keeps each delete transaction, its locks and WAL short.
 const purgeBatchSize = 5000
 
-// Run polls until the context is cancelled. Each tick drains the backlog: it
-// keeps fetching batches while they come back full and fully published, so
-// throughput is not capped at one batch per interval.
+// Run polls until ctx is cancelled. Each tick drains the backlog rather than
+// one batch, so throughput is not capped at a batch per interval.
 func (r *Relay) Run(ctx context.Context) error {
 	ticker := time.NewTicker(r.interval)
 	defer ticker.Stop()
@@ -111,8 +99,7 @@ func (r *Relay) drain(ctx context.Context) {
 			r.logger.ErrorContext(ctx, "outbox relay batch failed", slog.Any("error", err))
 			break
 		}
-		// n == 0 also ends the drain when batchSize is not positive, where
-		// n < batchSize never holds and the loop would spin without pausing.
+		// n == 0 also stops a non-positive batchSize from spinning.
 		if n == 0 || n < int(r.batchSize) {
 			break
 		}
@@ -122,10 +109,8 @@ func (r *Relay) drain(ctx context.Context) {
 	}
 }
 
-// PurgePublished deletes already-published messages older than retention and
-// returns how many were removed, keeping the table and its index bounded. It
-// deletes in bounded batches so a large backlog never becomes one huge
-// transaction.
+// PurgePublished deletes published messages older than retention, in batches,
+// and returns how many were removed.
 func (r *Relay) PurgePublished(ctx context.Context, retention time.Duration) (int64, error) {
 	before := time.Now().Add(-retention)
 	queries := db.New(r.pool)
@@ -142,15 +127,11 @@ func (r *Relay) PurgePublished(ctx context.Context, retention time.Duration) (in
 	}
 }
 
-// ProcessBatch publishes one batch within a transaction and returns how many
-// messages it published. Rows are locked with FOR UPDATE SKIP LOCKED so
-// multiple relay instances do not collide.
-//
-// A message the publisher rejects does not stop the batch: its attempt and
-// error are recorded and it backs off before it is fetched again, while the
-// messages around it are published and marked as usual. The rejections are
-// returned, joined, after the batch commits. Because a rejected message is
-// retried later, delivery order is not guaranteed.
+// ProcessBatch publishes one batch and returns how many it published. Rows are
+// locked FOR UPDATE SKIP LOCKED so relays do not collide, and Publish runs
+// while they are locked inside the transaction, so a Publisher must bound its
+// own time. A rejected message is recorded and backs off without stopping the
+// batch, so delivery order is not guaranteed; rejections are returned joined.
 func (r *Relay) ProcessBatch(ctx context.Context) (int, error) {
 	var (
 		published int

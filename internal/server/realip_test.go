@@ -51,8 +51,13 @@ func TestRealIP(t *testing.T) {
 			want: "198.51.100.1:0",
 		},
 		{
-			name: "every hop trusted falls back to the peer",
-			peer: "10.0.0.2:1234", xff: []string{"10.0.0.1"}, trusted: []string{"10.0.0.0/8"},
+			name: "every hop trusted takes the leftmost hop",
+			peer: "10.0.0.2:1234", xff: []string{"10.0.0.7, 10.0.0.1"}, trusted: []string{"10.0.0.0/8"},
+			want: "10.0.0.7:0",
+		},
+		{
+			name: "malformed hop behind trusted hops falls back to the peer",
+			peer: "10.0.0.2:1234", xff: []string{"not-an-ip, 10.0.0.1"}, trusted: []string{"10.0.0.0/8"},
 			want: "10.0.0.2:0",
 		},
 		{

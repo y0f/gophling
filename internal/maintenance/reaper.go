@@ -1,5 +1,4 @@
-// Package maintenance runs periodic background cleanup tasks, so tables that
-// grow over time stay bounded.
+// Package maintenance runs periodic cleanup so growing tables stay bounded.
 package maintenance
 
 import (
@@ -8,13 +7,12 @@ import (
 	"time"
 )
 
-// Task is a named cleanup function returning how many rows it removed.
+// Task is a named cleanup that returns how many rows it removed.
 type Task struct {
 	Name string
 	Run  func(context.Context) (int64, error)
 }
 
-// Reaper runs its tasks on a fixed interval until the context is cancelled.
 type Reaper struct {
 	logger   *slog.Logger
 	interval time.Duration
@@ -25,9 +23,8 @@ func NewReaper(logger *slog.Logger, interval time.Duration, tasks ...Task) *Reap
 	return &Reaper{logger: logger, interval: interval, tasks: tasks}
 }
 
-// Run blocks until ctx is cancelled. It runs every task once at startup, so a
-// process that lives shorter than the interval still purges, then again each
-// interval.
+// Run blocks until ctx is cancelled. Tasks also run once at start, so a
+// process that lives shorter than the interval still purges.
 func (r *Reaper) Run(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err

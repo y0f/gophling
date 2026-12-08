@@ -34,8 +34,8 @@ var (
 	startErr  error
 )
 
-// start launches one Postgres container per test binary and migrates a template
-// database. Testcontainers removes the container when the test process exits.
+// start launches one Postgres container per test binary and migrates a
+// template database.
 func start(ctx context.Context) {
 	container, err := postgres.Run(ctx, "postgres:18-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395",
 		postgres.WithDatabase("postgres"),
@@ -94,10 +94,10 @@ func migrateDatabase(ctx context.Context, dsn, name string) error {
 	return nil
 }
 
-// NewDB returns an isolated migrated database and drops it when the test ends.
-// FORGE_TEST_DATABASE_URL selects an existing Postgres server instead of Docker.
-// It must name a dedicated test server/user with CREATEDB permission. External
-// databases are migrated individually so no shared template is left behind.
+// NewDB returns an isolated migrated database, dropped when the test ends.
+// FORGE_TEST_DATABASE_URL selects an existing server, with a dedicated user
+// that has CREATEDB, instead of Docker. Each external database is migrated on
+// its own so no shared template is left behind.
 func NewDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)

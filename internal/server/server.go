@@ -14,9 +14,8 @@ import (
 	"github.com/y0f/gophling/v2/internal/config"
 )
 
-// Run starts the HTTP server and blocks until ctx is cancelled, then performs a
-// readiness-first graceful drain: flip readiness so load balancers stop
-// routing, pause, then stop accepting and wait for in-flight requests.
+// Run serves until ctx is cancelled, then drains: readiness goes off so load
+// balancers stop routing, and after DrainDelay in-flight requests finish.
 func Run(ctx context.Context, cfg config.HTTPConfig, handler http.Handler, health *Health, logger *slog.Logger) error {
 	srv := &http.Server{
 		Addr:              net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
@@ -55,9 +54,9 @@ func Run(ctx context.Context, cfg config.HTTPConfig, handler http.Handler, healt
 
 func shutdownHTTPServer(ctx context.Context, srv *http.Server) error {
 	if err := srv.Shutdown(ctx); err != nil {
-		// Shutdown leaves active connections open when its deadline expires.
-		// Close them so request contexts cancel database work before the caller
-		// closes its pool (which waits for acquired connections to return).
+		// Shutdown leaves connections open past its deadline. Closing them
+		// cancels request contexts, so database work stops before the pool
+		// closes (which waits for acquired connections).
 		if closeErr := srv.Close(); closeErr != nil {
 			return errors.Join(err, fmt.Errorf("close active HTTP connections: %w", closeErr))
 		}

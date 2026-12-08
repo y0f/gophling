@@ -21,14 +21,12 @@ type TelemetryConfig struct {
 	ServiceName    string
 	ServiceVersion string
 	Environment    string
-	// OTLPEndpoint enables export of sampled spans; empty keeps tracing
-	// in-process only. Metrics are on regardless.
+	// OTLPEndpoint enables span export; empty keeps tracing in-process.
 	OTLPEndpoint string
 	SampleRatio  float64
 }
 
-// Telemetry owns the metric registry and a single shutdown hook that flushes
-// and stops every provider in reverse order of construction.
+// Telemetry owns the metric registry and the providers' shutdown.
 type Telemetry struct {
 	Registry *prometheus.Registry
 	shutdown func(context.Context) error
@@ -41,8 +39,8 @@ func (t *Telemetry) Shutdown(ctx context.Context) error {
 	return t.shutdown(ctx)
 }
 
-// Setup wires the global tracer and meter providers and the W3C propagator,
-// returning a Telemetry whose Registry should back the /metrics endpoint.
+// Setup installs the global tracer and meter providers and the W3C
+// propagator. Registry backs /metrics.
 func Setup(ctx context.Context, cfg TelemetryConfig) (*Telemetry, error) {
 	res, err := resource.New(ctx, resource.WithAttributes(
 		semconv.ServiceName(cfg.ServiceName),
@@ -67,35 +65,33 @@ func Setup(ctx context.Context, cfg TelemetryConfig) (*Telemetry, error) {
 		propagation.TraceContext{}, propagation.Baggage{},
 	))
 
-	// Spans are always created so every request carries a trace ID for logs,
-	// problem responses and propagation; without an exporter they are never
-	// recorded.
-	tracerProvider := sdktrace.NewTracerProvider(
+	// Without an exporter spans are still created, never sampled, so every
+	// request has a trace ID for logs and problem responses.
+	traceOpts := []sdktrace.TracerProviderOption{
 		sdktrace.WithResource(res),
 		sdktrace.WithSampler(sdktrace.NeverSample()),
-	)
+	}
 	if cfg.OTLPEndpoint != "" {
 		exporter, err := otlptracegrpc.New(ctx,
 			otlptracegrpc.WithEndpoint(cfg.OTLPEndpoint),
-			// Plaintext: the endpoint is expected to be a collector on a trusted
-			// network (sidecar, or in-cluster). Supply credentials instead before
-			// pointing this across the internet.
+			// Plaintext: expects a collector on a trusted network. Add
+			// credentials before pointing this across the internet.
 			otlptracegrpc.WithInsecure(),
 		)
 		if err != nil {
 			return nil, fmt.Errorf("create otlp trace exporter: %w", err)
 		}
-		tracerProvider = sdktrace.NewTracerProvider(
-			sdktrace.WithResource(res),
+		traceOpts = append(traceOpts,
 			sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(cfg.SampleRatio))),
 			sdktrace.WithBatcher(exporter),
 		)
 	}
+	tracerProvider := sdktrace.NewTracerProvider(traceOpts...)
 	otel.SetTracerProvider(tracerProvider)
 
 	return &Telemetry{
 		Registry: registry,
-		// Traces flush before metrics: reverse order of construction.
+		// Reverse order of construction: traces flush before metrics.
 		shutdown: func(ctx context.Context) error {
 			return errors.Join(tracerProvider.Shutdown(ctx), meterProvider.Shutdown(ctx))
 		},

@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/y0f/gophling/v2/internal/platform/problem"
 )
 
 // The body must match what an idempotent replay stores, which has no newline.
@@ -34,5 +36,19 @@ func TestBodyError(t *testing.T) {
 		if rec.Code != tc.wantStatus || !strings.Contains(rec.Body.String(), tc.wantDetail) {
 			t.Errorf("%v: got %d %s", tc.err, rec.Code, rec.Body)
 		}
+	}
+}
+
+func TestWriteMarshalFailureIsProblem(t *testing.T) {
+	rec := httptest.NewRecorder()
+	Write(rec, http.StatusOK, map[string]any{"bad": make(chan int)})
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != problem.ContentType {
+		t.Errorf("content type = %q, want %s", ct, problem.ContentType)
+	}
+	if !strings.Contains(rec.Body.String(), `"status":500`) {
+		t.Errorf("body = %s, want a problem document", rec.Body)
 	}
 }

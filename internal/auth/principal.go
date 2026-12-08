@@ -1,28 +1,23 @@
-// Package auth verifies bearer tokens and resolves them to a Principal that
-// carries roles and permissions for authorization checks. It supports JWKS
-// (OIDC), a static RSA public key, and an ephemeral development key.
+// Package auth verifies bearer tokens against JWKS, a static RSA key or an
+// ephemeral development key, and resolves them to a Principal.
 package auth
 
 import "context"
 
-// Principal is the authenticated caller derived from a verified token.
 type Principal struct {
 	Subject string
 	Roles   []string
 	Scopes  []string
 }
 
-// rolePermissions is the built-in RBAC policy. Replace it with a policy engine
-// (OPA, Casbin) by swapping the implementation of HasPermission. Reads are
-// public in this scaffold (see api/openapi.yaml), so only write permissions are
-// granted here; add read permissions when you protect the read endpoints.
+// rolePermissions is the built-in RBAC policy. Reads are public in
+// api/openapi.yaml, so only write permissions exist until reads are protected.
 var rolePermissions = map[string][]string{
 	"admin":  {"widgets:write"},
 	"editor": {"widgets:write"},
 }
 
-// HasPermission is true when any of the principal's roles grants the permission
-// or the permission is present as an explicit token scope.
+// HasPermission is true when a role or an explicit token scope grants it.
 func (p Principal) HasPermission(permission string) bool {
 	for _, s := range p.Scopes {
 		if s == permission {
@@ -41,15 +36,11 @@ func (p Principal) HasPermission(permission string) bool {
 
 type contextKey struct{}
 
-// holder lets the authenticator publish the resolved principal to the
-// downstream handler. The request validator does not propagate a new context,
-// so a shared pointer placed in the context before validation is used instead.
+// holder carries the principal out of validation; see SeedContext.
 type holder struct {
 	principal *Principal
 }
 
-// withHolder seeds the context with an empty principal holder. Call it before
-// the request-validation middleware runs.
 func withHolder(ctx context.Context) context.Context {
 	return context.WithValue(ctx, contextKey{}, &holder{})
 }
@@ -59,8 +50,7 @@ func holderFrom(ctx context.Context) (*holder, bool) {
 	return h, ok
 }
 
-// PrincipalFrom returns the authenticated principal, or false if the request
-// was not authenticated.
+// PrincipalFrom returns the principal, or false when the request is anonymous.
 func PrincipalFrom(ctx context.Context) (Principal, bool) {
 	h, ok := holderFrom(ctx)
 	if !ok || h.principal == nil {

@@ -10,12 +10,10 @@ import (
 	"github.com/getkin/kin-openapi/openapi3filter"
 )
 
-// errUnauthorized is returned to the client for every authentication failure.
-// The specific cause is logged server-side rather than leaked in the response.
+// errUnauthorized hides the cause from the client; it is logged instead.
 var errUnauthorized = errors.New("unauthorized")
 
-// Authenticator verifies bearer tokens during OpenAPI request validation and
-// publishes the resulting principal to the request context.
+// Authenticator verifies bearer tokens during OpenAPI request validation.
 type Authenticator struct {
 	verifier Verifier
 }
@@ -24,17 +22,16 @@ func NewAuthenticator(v Verifier) *Authenticator {
 	return &Authenticator{verifier: v}
 }
 
-// SeedContext prepares the request context to receive the authenticated
-// principal. It must run before the OpenAPI request-validation middleware,
-// which does not propagate a context modified inside Authenticate.
+// SeedContext places an empty principal holder in the context. It must run
+// before the request validator, which drops any context Authenticate derives,
+// so Authenticate fills the shared holder instead.
 func (a *Authenticator) SeedContext(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next.ServeHTTP(w, r.WithContext(withHolder(r.Context())))
 	})
 }
 
-// Authenticate satisfies openapi3filter.AuthenticationFunc. The validator calls
-// it for operations that declare the bearerAuth scheme.
+// Authenticate is the validator's openapi3filter.AuthenticationFunc.
 func (a *Authenticator) Authenticate(_ context.Context, input *openapi3filter.AuthenticationInput) error {
 	req := input.RequestValidationInput.Request
 	if input.SecuritySchemeName != "bearerAuth" {
@@ -60,8 +57,7 @@ func (a *Authenticator) Authenticate(_ context.Context, input *openapi3filter.Au
 	return nil
 }
 
-// BearerToken extracts the credential from an Authorization header, returning
-// "" when the header is absent or is not a Bearer scheme.
+// BearerToken returns the Bearer credential, or "" for any other header.
 func BearerToken(header string) string {
 	const prefix = "Bearer "
 	if len(header) > len(prefix) && strings.EqualFold(header[:len(prefix)], prefix) {

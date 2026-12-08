@@ -11,11 +11,12 @@ import (
 
 	"github.com/y0f/gophling/v2/internal/auth"
 	"github.com/y0f/gophling/v2/internal/config"
+	"github.com/y0f/gophling/v2/internal/platform/problem"
 )
 
-// NewAdminServer builds the introspection listener exposing pprof and expvar.
-// It is intentionally separate from the public server and, when a token is set,
-// requires it as a bearer credential. Bind it to localhost in production.
+// NewAdminServer builds the pprof and expvar listener, separate from the public
+// server. Requires FORGE_ADMIN_TOKEN as a bearer token; with none set every
+// request is refused. Bind it to localhost in production.
 func NewAdminServer(cfg config.AdminConfig) *http.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/debug/pprof/", pprof.Index)
@@ -32,13 +33,12 @@ func NewAdminServer(cfg config.AdminConfig) *http.Server {
 	}
 }
 
-// tokenGuard requires the configured bearer token, compared in constant time.
-// An empty token fails closed: every request is rejected.
 func tokenGuard(token string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		provided := auth.BearerToken(r.Header.Get("Authorization"))
 		if token == "" || subtle.ConstantTimeCompare([]byte(provided), []byte(token)) != 1 {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			w.Header().Set("WWW-Authenticate", `Bearer realm="admin"`)
+			problem.Status(w, r, http.StatusUnauthorized, "a valid admin bearer token is required")
 			return
 		}
 		next.ServeHTTP(w, r)

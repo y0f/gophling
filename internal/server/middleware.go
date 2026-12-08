@@ -20,8 +20,7 @@ import (
 	"github.com/y0f/gophling/v2/internal/platform/problem"
 )
 
-// AccessLog emits one structured line per request. Trace and span IDs are added
-// automatically by the logger's handler.
+// AccessLog emits one structured line per request.
 func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -43,10 +42,9 @@ func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// Recoverer converts a panic into a 500 problem response and logs the stack,
-// keeping a single bad request from taking down the process. If the handler
-// had already started the response, a problem body can no longer be sent
-// cleanly, so the connection is aborted instead of appending one.
+// Recoverer turns a panic into a logged 500 problem response. If the response
+// had already started, the connection is aborted instead, since a problem body
+// appended to a partial response would corrupt it.
 func Recoverer(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -73,7 +71,7 @@ func Recoverer(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// SecureHeaders sets conservative security response headers on every response.
+// SecureHeaders sets conservative security headers on every response.
 func SecureHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -84,37 +82,42 @@ func SecureHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// corsAllowedHeaders are the request headers a browser may send cross-origin.
 var corsAllowedHeaders = []string{
 	"Authorization",
 	"Content-Type",
 	"Idempotency-Key",
 }
 
-// corsExposedHeaders are the non-safelisted response headers a browser lets
-// cross-origin callers read.
+// corsExposedHeaders are the non-safelisted response headers cross-origin
+// callers may read.
 var corsExposedHeaders = []string{
 	"Location",
 	"Idempotency-Replayed",
 }
 
-// CORS reflects allowed origins. With an empty allow-list it echoes any origin
-// only when reflectAnyWhenEmpty is set (development); in production an empty list
-// means no CORS headers are sent, so the policy fails closed.
+// CORS sets the CORS response headers for allowed origins and passes every
+// request on; AnswerPreflight ends preflights later, after the rate limiter,
+// so a 429 still carries the headers a browser needs to read it. An empty
+// allow-list reflects any origin only when reflectAnyWhenEmpty is set
+// (development); otherwise it sends no CORS headers, so the policy fails closed.
 func CORS(allowed []string, reflectAnyWhenEmpty bool) func(http.Handler) http.Handler {
 	allowAny := reflectAnyWhenEmpty && len(allowed) == 0
 	set := make(map[string]struct{}, len(allowed))
 	for _, o := range allowed {
 		set[o] = struct{}{}
 	}
+	enabled := allowAny || len(set) > 0
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			origin := r.Header.Get("Origin")
 			preflight := r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != ""
-			if origin != "" {
-				// Vary goes on every origin-bearing response, allowed or not, so
-				// a shared cache never serves one origin's response to another.
+			// With CORS on, a response without an Origin differs from one with
+			// it, so Vary is needed there too or a cache could hand the no-CORS
+			// copy to a cross-origin caller.
+			if enabled || origin != "" {
 				w.Header().Add("Vary", "Origin")
+			}
+			if origin != "" {
 				if _, ok := set[origin]; ok || allowAny {
 					h := w.Header()
 					h.Set("Access-Control-Allow-Origin", origin)
@@ -127,18 +130,24 @@ func CORS(allowed []string, reflectAnyWhenEmpty bool) func(http.Handler) http.Ha
 					}
 				}
 			}
-			if preflight {
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
 			next.ServeHTTP(w, r)
 		})
 	}
 }
 
-// SingleJSONDocument rejects a JSON request body that is not exactly one JSON
-// document (a second value or trailing bytes after the first). It checks the
-// complete body before the OpenAPI validator and handler decode its value.
+// AnswerPreflight ends a CORS preflight with 204; CORS has set its headers.
+func AnswerPreflight(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// SingleJSONDocument rejects a JSON body that holds more than one value or
+// trailing bytes, which the validator and handlers would silently ignore.
 func SingleJSONDocument(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ct := strings.ToLower(r.Header.Get("Content-Type"))
@@ -174,10 +183,8 @@ func SingleJSONDocument(next http.Handler) http.Handler {
 	})
 }
 
-// MaxBytes caps request body size. It rejects a declared-oversize body up front
-// with 413, and caps the actual read with http.MaxBytesReader to also catch
-// chunked or mis-declared bodies. Applied globally, it protects routes added by
-// generated modules too.
+// MaxBytes rejects a declared oversize body with 413 and caps the read, which
+// also catches chunked or mis-declared bodies.
 func MaxBytes(limit int64) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -193,9 +200,8 @@ func MaxBytes(limit int64) func(http.Handler) http.Handler {
 	}
 }
 
-// RateLimit applies a per-client token bucket. Idle limiters are evicted so
-// the map does not grow without bound. The client address is RemoteAddr, which
-// RealIP has already resolved through any trusted proxies.
+// RateLimit applies a per-client token bucket keyed on RemoteAddr, which RealIP
+// has already resolved. Idle limiters are evicted so the map stays bounded.
 func RateLimit(perSecond float64, burst int) func(http.Handler) http.Handler {
 	limiters := newIPLimiters(rate.Limit(perSecond), burst)
 	return func(next http.Handler) http.Handler {
@@ -209,8 +215,8 @@ func RateLimit(perSecond float64, burst int) func(http.Handler) http.Handler {
 	}
 }
 
-// clientIP returns the host part of RemoteAddr, dropping the ephemeral source
-// port so the limiter keys on the client address rather than the connection.
+// clientIP drops the source port so the limiter keys on the client, not the
+// connection.
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -219,10 +225,8 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
-// rateLimitKey groups IPv6 clients by their /64 prefix. A single IPv6 host
-// normally controls a whole /64, so keying on the full address would let it
-// take a fresh bucket for every source address it rotates through. IPv4 (and
-// IPv4-mapped IPv6) addresses are keyed as they are.
+// rateLimitKey groups IPv6 clients by /64: one host usually controls a whole
+// /64 and could otherwise take a fresh bucket per rotated address.
 func rateLimitKey(ip string) string {
 	addr, err := netip.ParseAddr(ip)
 	if err != nil {

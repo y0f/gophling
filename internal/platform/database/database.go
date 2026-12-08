@@ -1,6 +1,5 @@
-// Package database builds a tuned pgx connection pool and provides a
-// transaction helper. The pool registers google/uuid so sqlc-generated code
-// can scan UUID columns directly.
+// Package database builds the pgx pool, with google/uuid registered so sqlc
+// code scans UUID columns directly, and a transaction helper.
 package database
 
 import (
@@ -23,8 +22,7 @@ type Config struct {
 	ConnectTimeout    time.Duration
 }
 
-// NewPool parses the DSN, applies pool tuning, registers the UUID codec, and
-// verifies connectivity before returning.
+// NewPool builds the pool and pings it; zero tuning values keep pgx defaults.
 func NewPool(ctx context.Context, cfg Config) (*pgxpool.Pool, error) {
 	poolCfg, err := pgxpool.ParseConfig(cfg.URL)
 	if err != nil {
@@ -64,8 +62,8 @@ func NewPool(ctx context.Context, cfg Config) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// WithinTx runs fn inside a transaction, committing on success and rolling back
-// on error or panic. A panic is re-raised after the rollback.
+// WithinTx commits when fn succeeds and rolls back on an error or a panic,
+// which is re-raised.
 func WithinTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) (err error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
