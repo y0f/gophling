@@ -25,10 +25,12 @@ it removes data.
 
 A passing build does not prove persistence: write the field and read it back
 from the real test database. To test a migration against existing rows, stop
-before it, insert rows, then apply the rest:
+before it, insert rows, then apply the rest. The test file needs
+`//go:build integration`, and the version is the one just before your
+migration: 6 when you add `00007` to a fresh project.
 
 ```go
-pool, migrateRest := testutil.NewDBAtVersion(t, 4) // the version before yours
+pool, migrateRest := testutil.NewDBAtVersion(t, 6) // stops before 00007
 // insert rows the old schema allows
 migrateRest(t)
 // assert the rows survived with the expected values

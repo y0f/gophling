@@ -13,6 +13,14 @@
   environment win.
 - `compose.yaml` at the repository root, so plain `docker compose` commands
   work.
+- `forge add resource` generates `router_integration_test.go`, an HTTP test of
+  the resource's 401, 403, 400, CRUD, and 404 responses.
+- `testutil.NewDBAtVersion` stops migrations at a version so a test can insert
+  rows before applying the rest; it fails when the version does not exist or
+  leaves nothing to apply.
+- Integration tests retry a failed Postgres container start, and a test keeps
+  the Postgres image in `compose.yaml`, CI, and `internal/testutil` on one
+  digest.
 
 ### Changed
 
@@ -70,9 +78,9 @@
   application dependency bump no longer rebuilds the tools.
 - `go run ./cmd/dev migrate` accepts only `up`, `down`, `status`, and
   `version`.
-- CI: the `generated-api` job is now `generator`, and the `docker-e2e`,
-  `init`, `docs`, `eval-harness`, and `copilot-setup` jobs are gone. Update
-  required checks that name any of them.
+- CI: the `generated-api` job is now `generator`, and the `init`, `docs`,
+  `eval-harness`, and `copilot-setup` jobs are gone. Update required checks
+  that name any of them or `docker-e2e`.
 - golangci-lint is pinned in its own module, `tools/lint/go.mod`, so another
   tool's upgrade cannot move the analyzers it pins.
 

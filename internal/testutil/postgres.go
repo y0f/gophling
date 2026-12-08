@@ -37,11 +37,20 @@ var (
 
 // startAttempts bounds container startup: Docker Desktop can fail a start
 // transiently when several test binaries start containers at once.
-const startAttempts = 3
+const (
+	startAttempts  = 3
+	startupTimeout = 120 * time.Second
+	// startBudget covers every attempt, its backoff, and creating and
+	// migrating the template, so a retry never runs out of time.
+	startBudget = startAttempts*(startupTimeout+30*time.Second) + time.Minute
+)
 
 // start launches one Postgres container per test binary and migrates a
-// template database.
-func start(ctx context.Context) {
+// template database. It runs on its own context: the first test to need the
+// database must not cut startup short with its own deadline.
+func start() {
+	ctx, cancel := context.WithTimeout(context.Background(), startBudget)
+	defer cancel()
 	var container *postgres.PostgresContainer
 	var err error
 	for attempt := 1; ; attempt++ {
@@ -51,11 +60,11 @@ func start(ctx context.Context) {
 		}
 		_ = testcontainers.TerminateContainer(container)
 		if attempt == startAttempts || ctx.Err() != nil {
-			startErr = fmt.Errorf("start postgres container (%d attempts): %w", attempt, err)
+			startErr = fmt.Errorf("start postgres container (failed %d of %d attempts): %w", attempt, startAttempts, err)
 			return
 		}
 		backoff := time.Duration(attempt) * 2 * time.Second
-		log.Printf("testutil: start postgres container, attempt %d of %d: %v; retrying in %s", attempt, startAttempts, err, backoff)
+		log.Printf("testutil: start postgres container, attempt %d of %d failed: %v; retrying in %s", attempt, startAttempts, err, backoff)
 		select {
 		case <-time.After(backoff):
 		case <-ctx.Done():
@@ -89,7 +98,7 @@ func runPostgres(ctx context.Context) (*postgres.PostgresContainer, error) {
 		testcontainers.WithWaitStrategy(
 			wait.ForLog("database system is ready to accept connections").
 				WithOccurrence(2).
-				WithStartupTimeout(120*time.Second),
+				WithStartupTimeout(startupTimeout),
 		),
 	)
 }
@@ -132,7 +141,7 @@ func NewDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	dsn, external := serverDSN(ctx, t)
+	dsn, external := serverDSN(t)
 	template := templateDB
 	if external {
 		template = ""
@@ -154,7 +163,7 @@ func NewDBAtVersion(t *testing.T, version int64) (pool *pgxpool.Pool, migrateRes
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	dsn, _ := serverDSN(ctx, t)
+	dsn, _ := serverDSN(t)
 	name := createDatabase(ctx, t, dsn, "")
 	testDSN, err := databaseURL(dsn, name)
 	if err != nil {
@@ -169,8 +178,8 @@ func NewDBAtVersion(t *testing.T, version int64) (pool *pgxpool.Pool, migrateRes
 	if err != nil {
 		t.Fatalf("load migrations: %v", err)
 	}
-	if _, err := provider.UpTo(ctx, version); err != nil {
-		t.Fatalf("migrate test database to version %d: %v", version, err)
+	if err := migrateTo(ctx, provider, version); err != nil {
+		t.Fatal(err)
 	}
 	pool = connect(ctx, t, dsn, name)
 	return pool, func(t *testing.T) {
@@ -183,9 +192,33 @@ func NewDBAtVersion(t *testing.T, version int64) (pool *pgxpool.Pool, migrateRes
 	}
 }
 
+// migrateTo applies the migrations up to and including version, which must be
+// one of the migrations and must leave at least one pending: goose would
+// otherwise apply everything and the test would prove nothing.
+func migrateTo(ctx context.Context, provider *goose.Provider, version int64) error {
+	known := false
+	for _, source := range provider.ListSources() {
+		known = known || source.Version == version
+	}
+	if !known {
+		return fmt.Errorf("migration version %d does not exist; pass the version before the migration under test", version)
+	}
+	if _, err := provider.UpTo(ctx, version); err != nil {
+		return fmt.Errorf("migrate test database to version %d: %w", version, err)
+	}
+	pending, err := provider.HasPending(ctx)
+	if err != nil {
+		return fmt.Errorf("check pending migrations: %w", err)
+	}
+	if !pending {
+		return fmt.Errorf("no migrations remain after version %d; pass the version before the migration under test", version)
+	}
+	return nil
+}
+
 // serverDSN returns the admin URL of the test server, starting the shared
 // container unless FORGE_TEST_DATABASE_URL selects an external one.
-func serverDSN(ctx context.Context, t *testing.T) (dsn string, external bool) {
+func serverDSN(t *testing.T) (dsn string, external bool) {
 	t.Helper()
 	dsn = os.Getenv("FORGE_TEST_DATABASE_URL")
 	if dsn != "" {
@@ -194,7 +227,7 @@ func serverDSN(ctx context.Context, t *testing.T) (dsn string, external bool) {
 		}
 		return dsn, true
 	}
-	startOnce.Do(func() { start(ctx) })
+	startOnce.Do(start)
 	if startErr != nil {
 		t.Fatalf("postgres setup: %v", startErr)
 	}

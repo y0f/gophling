@@ -5,15 +5,19 @@ package testutil
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
+	"strings"
 	"testing"
+
+	"github.com/pressly/goose/v3"
 )
 
 func TestExternalPostgresIsolationAndCleanup(t *testing.T) {
 	ctx := context.Background()
 	dsn := os.Getenv("FORGE_TEST_DATABASE_URL")
 	if dsn == "" {
-		startOnce.Do(func() { start(ctx) })
+		startOnce.Do(start)
 		if startErr != nil {
 			t.Fatal(startErr)
 		}
@@ -57,6 +61,45 @@ func TestExternalPostgresIsolationAndCleanup(t *testing.T) {
 		}
 		if count != 0 {
 			t.Errorf("test database %s was not removed", name)
+		}
+	}
+}
+
+func TestMigrateToRejectsVersionsThatTestNothing(t *testing.T) {
+	ctx := context.Background()
+	dsn, _ := serverDSN(t)
+	open := func(t *testing.T) *goose.Provider {
+		t.Helper()
+		testDSN, err := databaseURL(dsn, createDatabase(ctx, t, dsn, ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := sql.Open("pgx", testDSN)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		provider, err := newProvider(conn)
+		if errors.Is(err, goose.ErrNoMigrations) {
+			t.Skip("the project has no migrations")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return provider
+	}
+	sources := open(t).ListSources()
+	last := sources[len(sources)-1].Version
+
+	if err := migrateTo(ctx, open(t), last+1000); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Errorf("unknown version: err = %v, want one saying it does not exist", err)
+	}
+	if err := migrateTo(ctx, open(t), last); err == nil || !strings.Contains(err.Error(), "no migrations remain") {
+		t.Errorf("last version: err = %v, want one saying no migrations remain", err)
+	}
+	if len(sources) > 1 {
+		if err := migrateTo(ctx, open(t), sources[len(sources)-2].Version); err != nil {
+			t.Errorf("version before the last: %v", err)
 		}
 	}
 }

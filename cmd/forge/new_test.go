@@ -203,6 +203,10 @@ func scaffoldRepo(t *testing.T) string {
 
 func TestNewProject(t *testing.T) {
 	source := scaffoldRepo(t)
+	// A user whose default branch is master still gets main.
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "init.defaultBranch")
+	t.Setenv("GIT_CONFIG_VALUE_0", "master")
 	for ref, readme := range map[string]string{"": "# shop two\n", "v1.0.0": "# shop one\n", "HEAD~1": "# shop one\n"} {
 		dest := filepath.Join(t.TempDir(), "nested", "shop")
 		if err := newProject(t.Context(), dest, "example.com/team/shop", ref, source); err != nil {
@@ -221,6 +225,9 @@ func TestNewProject(t *testing.T) {
 		}
 		if staged, err := gitOutput(t.Context(), dest, "diff", "--cached", "--name-only"); err != nil || !strings.Contains(staged, "go.mod") {
 			t.Errorf("ref %q: files not staged: %q, %v", ref, staged, err)
+		}
+		if head, err := gitOutput(t.Context(), dest, "symbolic-ref", "HEAD"); err != nil || head != "refs/heads/main" {
+			t.Errorf("ref %q: HEAD = %q, %v, want refs/heads/main", ref, head, err)
 		}
 	}
 }

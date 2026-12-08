@@ -424,7 +424,7 @@ func snapshot(dir string) (map[string][]byte, error) {
 	return files, err
 }
 
-// generatorTest is scaffold-only: forge new deletes it with the generator.
+// generatorTest runs when present.
 const generatorTest = "cmd/forge/generator_test.go"
 
 func fullChecks() error {
@@ -447,7 +447,10 @@ func fullCommands() [][]string {
 	}
 	commands = append(commands,
 		[]string{"go", "test", "-race", "-shuffle=on", "./..."},
-		[]string{"go", "test", "-tags", "integration", "-race", "-count=1", "./..."},
+		// Each integration test binary starts its own Postgres container;
+		// -p=4 bounds them, matching the 4 CPUs of the CI runner, so Docker
+		// Desktop is not asked for one container per core at once.
+		[]string{"go", "test", "-tags", "integration", "-race", "-count=1", "-p=4", "./..."},
 		[]string{"go", "test", "-tags", "e2e", "-count=1", "-timeout", "15m", "./cmd/api"},
 	)
 	if _, err := os.Stat(generatorTest); err == nil {

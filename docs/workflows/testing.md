@@ -18,7 +18,8 @@ go test -tags integration -count=1 ./...
 
 Integration tests use isolated databases. They use Docker unless
 `FORGE_TEST_DATABASE_URL` points to a dedicated test account with permission
-to create databases.
+to create databases. Each package starts its own container: on Docker Desktop
+with many modules, add `-p=2` or set `FORGE_TEST_DATABASE_URL`.
 
 Keep a regression test for the observed failure. Do not disable checks or edit
 generated code to make a test pass. Investigate blocked I/O and missing cleanup
