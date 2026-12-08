@@ -4,6 +4,7 @@ package widget
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 )
@@ -15,9 +16,16 @@ type Input struct {
 	Status      string
 }
 
+// Validate enforces the limits of the WidgetInput schema in api/openapi.yaml,
+// so callers that bypass the HTTP validator get the same rules.
 func (in Input) Validate() error {
-	if strings.TrimSpace(in.Name) == "" || utf8.RuneCountInString(in.Name) > 200 {
-		return ErrInvalidInput
+	switch {
+	case strings.TrimSpace(in.Name) == "" || utf8.RuneCountInString(in.Name) > 200:
+		return fmt.Errorf("%w: name must contain 1 to 200 characters", ErrInvalidInput)
+	case utf8.RuneCountInString(in.Description) > 2000:
+		return fmt.Errorf("%w: description must contain at most 2000 characters", ErrInvalidInput)
+	case in.Status != "active" && in.Status != "archived":
+		return fmt.Errorf("%w: status must be active or archived", ErrInvalidInput)
 	}
 	return nil
 }
@@ -25,5 +33,5 @@ func (in Input) Validate() error {
 var (
 	ErrNotFound     = errors.New("widget not found")
 	ErrForbidden    = errors.New("forbidden")
-	ErrInvalidInput = errors.New("name must contain 1 to 200 characters")
+	ErrInvalidInput = errors.New("invalid widget")
 )

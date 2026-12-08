@@ -77,7 +77,7 @@ func TestRepositoryUpdate(t *testing.T) {
 		t.Errorf("persisted name = %q, want after", got.Name)
 	}
 
-	if _, err := svc.Update(ctx, admin, uuid.New(), Input{Name: "missing"}); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.Update(ctx, admin, uuid.New(), Input{Name: "missing", Status: "active"}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("update missing = %v, want ErrNotFound", err)
 	}
 }

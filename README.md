@@ -106,11 +106,12 @@ These parts are optional:
 | `internal/modules/widget` | The reference resource. Remove it once you have your own. |
 
 To remove one, delete its package or file and its migrations. For the widget,
-also remove its operations and schemas from `api/openapi.yaml` and its grants
-from `internal/auth/principal.go`. Run `go run ./cmd/dev generate`, then fix
-what no longer compiles: `cmd/api`, `sqlc.yaml`, and the tests in
-`internal/server`, `cmd/migrate` and `cmd/forge` that reference it
-(`grep -rn` finds them). Resources generated
+also remove its operations and schemas from `api/openapi.yaml`, its grants from
+`internal/auth/principal.go`, and its `queries.sql` line from `sqlc.yaml`, which
+sqlc otherwise fails on. Run `go run ./cmd/dev generate`, then fix what no
+longer compiles or calls `/v1/widgets`: `cmd/api/resources.go`, the end-to-end
+test `cmd/api/docker_test.go`, and the tests in `internal/server` and
+`cmd/migrate` (`grep -rn widget` finds them). Resources generated
 afterwards no longer use the outbox or idempotency.
 
 Production mode requires `FORGE_AUTH_ISSUER`, `FORGE_AUTH_AUDIENCE`, and

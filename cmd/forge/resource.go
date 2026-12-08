@@ -61,6 +61,7 @@ func addResource(res resource, dryRun bool) error {
 		{"service.go.tmpl", filepath.Join(dir, "service.go")},
 		{"handler.go.tmpl", filepath.Join(dir, "handler.go")},
 		{"service_test.go.tmpl", filepath.Join(dir, "service_test.go")},
+		{"router_integration_test.go.tmpl", filepath.Join(dir, "router_integration_test.go")},
 		{"queries.sql.tmpl", filepath.Join(dir, "queries.sql")},
 		{"migration.sql.tmpl", filepath.Join("migrations", version+"_create_"+res.Table+".sql")},
 	}
