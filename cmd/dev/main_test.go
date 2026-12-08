@@ -347,6 +347,16 @@ func TestGenerateRejectsConflictingBranchMigrationsBeforeRunningTools(t *testing
 	}
 }
 
+func TestGenerateRemovesQueryCodeWithoutQueries(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeFixture(t, "migrations/embed.go", "package migrations")
+	writeFixture(t, "internal/gen/db/models.go", "package db")
+	_ = generate() // oapi-codegen is not installed here; only the db step matters
+	if _, err := os.Stat("internal/gen/db"); !os.IsNotExist(err) {
+		t.Fatalf("stale internal/gen/db kept without any queries.sql: %v", err)
+	}
+}
+
 func TestMigrationVersionsAllowGapsAndEmptyProjects(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if err := os.Mkdir("migrations", 0o750); err != nil {

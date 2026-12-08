@@ -331,6 +331,9 @@ func generate() error {
 		if err := execute(nil, toolPath("sqlc"), "generate"); err != nil {
 			return err
 		}
+	} else if err := os.RemoveAll(filepath.Join("internal", "gen", "db")); err != nil {
+		// No queries left: stale query code must not outlive its sources.
+		return err
 	}
 	return execute(nil, toolPath("oapi-codegen"), "--config", "api/oapi-codegen.yaml", "api/openapi.yaml")
 }
