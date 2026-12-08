@@ -319,15 +319,11 @@ func generate() error {
 	if err := checkMigrationVersions("migrations"); err != nil {
 		return err
 	}
-	queries, err := filepath.Glob("internal/*/queries.sql")
+	queries, err := sqlcQueries("sqlc.yaml")
 	if err != nil {
 		return err
 	}
-	modules, err := filepath.Glob("internal/modules/*/queries.sql")
-	if err != nil {
-		return err
-	}
-	if len(queries)+len(modules) > 0 {
+	if len(queries) > 0 {
 		if err := execute(nil, toolPath("sqlc"), "generate"); err != nil {
 			return err
 		}
@@ -336,6 +332,44 @@ func generate() error {
 		return err
 	}
 	return execute(nil, toolPath("oapi-codegen"), "--config", "api/oapi-codegen.yaml", "api/openapi.yaml")
+}
+
+// sqlcQueries lists the queries entries of sqlc.yaml, the same inputs sqlc
+// reads, so generate runs sqlc exactly when sqlc has something to build.
+func sqlcQueries(path string) ([]string, error) {
+	src, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var queries []string
+	keyIndent := -1
+	for _, line := range strings.Split(strings.ReplaceAll(string(src), "\r\n", "\n"), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		indent := len(line) - len(strings.TrimLeft(line, " "))
+		if keyIndent >= 0 && indent <= keyIndent && !strings.HasPrefix(trimmed, "- ") {
+			keyIndent = -1
+		}
+		if key, value, ok := strings.Cut(strings.TrimPrefix(trimmed, "- "), ":"); ok && strings.TrimSpace(key) == "queries" {
+			if value = strings.TrimSpace(value); value == "[]" {
+				continue
+			} else if value != "" {
+				queries = append(queries, strings.Trim(value, `"'`))
+				continue
+			}
+			keyIndent = indent
+			continue
+		}
+		if keyIndent >= 0 && indent > keyIndent && strings.HasPrefix(trimmed, "- ") {
+			queries = append(queries, strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "- ")), `"'`))
+		}
+	}
+	return queries, nil
 }
 
 // Separate worktrees may allocate the same next migration number.

@@ -81,6 +81,11 @@
 - CI: the `generated-api` job is now `generator`, and the `init`, `docs`,
   `eval-harness`, and `copilot-setup` jobs are gone. Update required checks
   that name any of them or `docker-e2e`.
+- Generated resources return input errors as `invalid <resource>: <detail>`,
+  as the widget does, so the 400 detail names the field at fault.
+- `go run ./cmd/dev generate` runs sqlc for the `queries` entries in
+  `sqlc.yaml` and removes `internal/gen/db` when none are left.
+- `go run ./cmd/dev ci` runs integration packages two at a time.
 - golangci-lint is pinned in its own module, `tools/lint/go.mod`, so another
   tool's upgrade cannot move the analyzers it pins.
 

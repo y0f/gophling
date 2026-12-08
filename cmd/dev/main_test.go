@@ -347,9 +347,31 @@ func TestGenerateRejectsConflictingBranchMigrationsBeforeRunningTools(t *testing
 	}
 }
 
+func TestSQLCQueries(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sqlc.yaml")
+	writeFixture(t, path, "version: \"2\"\r\nsql:\n  - engine: postgresql\n    schema: migrations\n    queries:\n      # comment\n      - internal/modules/billing/invoice/queries.sql\n      - \"internal/outbox/queries.sql\"\n    gen:\n      go:\n        out: internal/gen/db\n  - queries: extra.sql\n")
+	got, err := sqlcQueries(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"internal/modules/billing/invoice/queries.sql", "internal/outbox/queries.sql", "extra.sql"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	writeFixture(t, path, "version: \"2\"\nsql:\n  - engine: postgresql\n    queries: []\n")
+	if got, err := sqlcQueries(path); err != nil || len(got) != 0 {
+		t.Fatalf("an empty inline list has no queries: %q, %v", got, err)
+	}
+	if got, err := sqlcQueries(filepath.Join(dir, "missing.yaml")); err != nil || got != nil {
+		t.Fatalf("missing file: %q, %v", got, err)
+	}
+}
+
 func TestGenerateRemovesQueryCodeWithoutQueries(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeFixture(t, "migrations/embed.go", "package migrations")
+	writeFixture(t, "sqlc.yaml", "version: \"2\"\nsql:\n  - engine: postgresql\n    schema: migrations\n    queries:\n    gen:\n      go:\n        out: internal/gen/db\n")
 	writeFixture(t, "internal/gen/db/models.go", "package db")
 	_ = generate() // oapi-codegen is not installed here; only the db step matters
 	if _, err := os.Stat("internal/gen/db"); !os.IsNotExist(err) {
