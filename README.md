@@ -115,11 +115,17 @@ To remove one:
    it to the version before `00005` that remains, or delete it with the widget.
 3. For the widget, also remove its operations and schemas from
    `api/openapi.yaml` and its grants from `internal/auth/principal.go`, and
-   point `AGENTS.md` and `docs/workflows` at one of your own resources.
+   point `AGENTS.md` and `docs/workflows` at one of your own resources. For
+   idempotency, also remove the `Idempotency-Key` text, the
+   `Idempotency-Replayed` header and the 409 response from `createWidget` in
+   `api/openapi.yaml`, and both headers from the CORS lists in
+   `internal/server/middleware.go`. For the admin listener, also remove
+   `AdminConfig` from `internal/config`, its `FORGE_ADMIN_*` entries in
+   `.env.example`, and its start in `cmd/api/main.go`.
 4. Run `go run ./cmd/dev generate`, then fix what no longer compiles or calls
    `/v1/widgets`: `cmd/api/resources.go`, the end-to-end test
    `cmd/api/docker_test.go`, and the tests in `internal/server`.
-   `grep -rn` for `widget`, `outbox` or `idempotency` finds the rest.
+   `grep -rni` for `widget`, `outbox`, `idempotency` or `admin` finds the rest.
 
 Resources generated afterwards no longer use the outbox or idempotency.
 

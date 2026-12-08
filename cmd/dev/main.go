@@ -351,11 +351,22 @@ func needsSQLC() (bool, error) {
 	found := errors.New("found")
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
+			if path != "." && d != nil && d.IsDir() {
+				return filepath.SkipDir // unreadable: not part of the build
+			}
 			return err
 		}
 		if d.IsDir() {
+			// The folders go build ignores, plus the ones that hold no queries.
+			base := d.Name()
+			switch {
+			case path == ".":
+				return nil
+			case strings.HasPrefix(base, ".") || strings.HasPrefix(base, "_") || base == "testdata":
+				return filepath.SkipDir
+			}
 			switch filepath.ToSlash(path) {
-			case ".git", "bin", "migrations", "internal/gen", "node_modules", "vendor":
+			case "bin", "migrations", "internal/gen", "node_modules", "vendor":
 				return filepath.SkipDir
 			}
 			return nil
