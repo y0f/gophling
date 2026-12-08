@@ -335,9 +335,9 @@ func generate() error {
 }
 
 // needsSQLC reports whether sqlc has anything to build: a sqlc config and a
-// .sql file outside migrations/ and internal/gen. It errs towards running
-// sqlc, which reports its own errors; only a project with no queries at all
-// skips it.
+// .sql file outside migrations/, internal/gen, .git, bin, node_modules, vendor
+// and nested modules. It errs towards running sqlc, which reports its own
+// errors; only a project with no queries at all skips it.
 func needsSQLC() (bool, error) {
 	config := false
 	for _, name := range []string{"sqlc.yaml", "sqlc.yml", "sqlc.json"} {
