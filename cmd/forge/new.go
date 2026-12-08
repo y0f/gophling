@@ -33,8 +33,11 @@ const (
 // scaffoldOnly describes the scaffold itself, not a project made from it.
 var scaffoldOnly = []string{
 	"CHANGELOG.md",
+	"cmd/forge/generator_test.go",
 	"cmd/forge/new.go",
 	"cmd/forge/new_test.go",
+	"cmd/forge/parity_test.go",
+	"cmd/forge/templates/journey_test.go.tmpl",
 	"docs/assets",
 	".github/workflows/dependabot-auto-merge.yml",
 }
@@ -209,15 +212,27 @@ func rewriteProject(dir, module string, year int) (err error) {
 }
 
 // Scaffold-only text sits between these markers, as Markdown comments or as
-// whole-line # comments in YAML.
+// # comments in YAML. Both forms occupy whole lines.
 var scaffoldBlocks = []*regexp.Regexp{
-	regexp.MustCompile(`(?s)<!-- forge:scaffold -->.*?<!-- /forge:scaffold -->\n*`),
-	regexp.MustCompile(`(?ms)^[ \t]*# forge:scaffold\n.*?^[ \t]*# /forge:scaffold\n`),
+	regexp.MustCompile(`(?ms)^[ \t]*<!-- forge:scaffold -->.*?<!-- /forge:scaffold -->[ \t]*(?:\n|\z)`),
+	regexp.MustCompile(`(?ms)^[ \t]*# forge:scaffold\n.*?^[ \t]*# /forge:scaffold[ \t]*(?:\n|\z)`),
 }
 
+// stripScaffoldBlocks removes the lines of each block. A block between two
+// blank lines leaves one of them, not both.
 func stripScaffoldBlocks(src string) string {
 	for _, re := range scaffoldBlocks {
-		src = re.ReplaceAllString(src, "")
+		for {
+			loc := re.FindStringIndex(src)
+			if loc == nil {
+				break
+			}
+			before, after := src[:loc[0]], src[loc[1]:]
+			if (before == "" || strings.HasSuffix(before, "\n\n")) && strings.HasPrefix(after, "\n") {
+				after = after[1:]
+			}
+			src = before + after
+		}
 	}
 	return src
 }

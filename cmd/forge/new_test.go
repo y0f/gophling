@@ -31,6 +31,7 @@ func TestRewriteProject(t *testing.T) {
 		"README.md":         "# gophling\n\n<!-- forge:scaffold -->\nbadges\n<!-- /forge:scaffold -->\n\n## Start\n",
 		".golangci.yml":     "rules:\n  # forge:scaffold\n  - path: cmd/forge/new\\.go\n  # /forge:scaffold\n  - path: other\n",
 		"compose.yaml":      "name: forge\n",
+		"SECURITY.md":       "text.\n<!-- forge:scaffold -->\npromise\n<!-- /forge:scaffold -->\n\n## H\n",
 		"LICENSE":           "MIT License\n\nCopyright (c) 2026 y0f\n\nPermission\n",
 		"assets/logo.bin":   "gophling\x00binary",
 		// Scaffold-only files.
@@ -38,6 +39,9 @@ func TestRewriteProject(t *testing.T) {
 		"docs/assets/gophling.png":                    "\x00png",
 		"cmd/forge/new.go":                            "package main\n",
 		"cmd/forge/new_test.go":                       "package main\n",
+		"cmd/forge/generator_test.go":                 "package main\n",
+		"cmd/forge/parity_test.go":                    "package main\n",
+		"cmd/forge/templates/journey_test.go.tmpl":    "{{.Module}}\n",
 		".github/workflows/dependabot-auto-merge.yml": "on: pull_request\n",
 	})
 	if err := rewriteProject(root, "example.com/team/shop/v3", 2027); err != nil {
@@ -50,6 +54,7 @@ func TestRewriteProject(t *testing.T) {
 		"cmd/api/main.go":   "import \"example.com/team/shop/v3/internal/config\"\n",
 		"README.md":         "# shop\n\n## Start\n",
 		".golangci.yml":     "rules:\n  - path: other\n",
+		"SECURITY.md":       "text.\n\n## H\n",
 		"LICENSE":           "MIT License\n\nCopyright (c) 2026 y0f\nCopyright (c) 2027 team\n\nPermission\n",
 		"assets/logo.bin":   "gophling\x00binary",
 	}

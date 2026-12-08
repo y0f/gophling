@@ -539,7 +539,7 @@ func TestIdempotencyTemplatesRenderFormatted(t *testing.T) {
 	for _, idempotency := range []bool{false, true} {
 		res := newResource("Order")
 		res.Outbox, res.Idempotency = true, idempotency
-		for _, name := range []string{"handler.go.tmpl", "idempotent.go.tmpl", "idempotent_test.go.tmpl"} {
+		for _, name := range []string{"handler.go.tmpl", "idempotent.go.tmpl", "idempotent_test.go.tmpl", "router_integration_test.go.tmpl"} {
 			src, err := render(name, res)
 			if err != nil {
 				t.Fatal(err)

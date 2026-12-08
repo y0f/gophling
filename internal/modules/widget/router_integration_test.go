@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -25,24 +26,35 @@ import (
 	"github.com/y0f/gophling/v2/internal/testutil"
 )
 
+const (
+	writer = "tester:" + widget.PermissionWrite
+	reader = "tester"
+)
+
+// tokenVerifier accepts a bearer token "subject" or "subject:scope", so tests
+// choose the caller's subject and permission without minting a JWT.
+type tokenVerifier struct{}
+
+func (tokenVerifier) Verify(_ context.Context, token string) (*auth.Claims, error) {
+	subject, scope, _ := strings.Cut(token, ":")
+	return &auth.Claims{RegisteredClaims: jwt.RegisteredClaims{Subject: subject}, Scope: scope}, nil
+}
+
 // newRouterServer serves the widget API through the real router, so requests
 // pass the OpenAPI validator and the authenticator as they do in production.
-func newRouterServer(t *testing.T) (*httptest.Server, *auth.DevIssuer, *pgxpool.Pool) {
+func newRouterServer(t *testing.T) (*httptest.Server, *pgxpool.Pool) {
 	t.Helper()
 	pool := testutil.NewDB(t)
 	tel, err := observability.Setup(context.Background(), observability.TelemetryConfig{ServiceName: "widget-test"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	verifier, issuer, err := auth.NewVerifier(context.Background(), auth.Settings{Issuer: "forge", Audience: "forge"}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(func() { _ = tel.Shutdown(context.Background()) })
 	h := widget.NewHandler(widget.NewService(widget.NewRepository(pool)))
 	h.EnableIdempotency(idempotency.NewStore(pool, time.Hour))
 	router, err := server.NewRouter(server.RouterDeps{
 		Logger: slog.New(slog.DiscardHandler), Telemetry: tel, Health: server.NewHealth(pool),
-		Authenticator: auth.NewAuthenticator(verifier), API: h,
+		Authenticator: auth.NewAuthenticator(tokenVerifier{}), API: h,
 		Config: server.RouterConfig{RateLimitPerSecond: 1000, RateLimitBurst: 1000, MaxBodyBytes: 1 << 20},
 	})
 	if err != nil {
@@ -50,7 +62,7 @@ func newRouterServer(t *testing.T) (*httptest.Server, *auth.DevIssuer, *pgxpool.
 	}
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
-	return srv, issuer, pool
+	return srv, pool
 }
 
 func send(t *testing.T, srv *httptest.Server, method, path, token, body string, hdr map[string]string) (*http.Response, string) {
@@ -60,7 +72,9 @@ func send(t *testing.T, srv *httptest.Server, method, path, token, body string, 
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
@@ -76,13 +90,96 @@ func send(t *testing.T, srv *httptest.Server, method, path, token, body string, 
 	return resp, string(b)
 }
 
-func mint(t *testing.T, issuer *auth.DevIssuer, subject string) string {
+func expect(t *testing.T, resp *http.Response, body string, code int) {
 	t.Helper()
-	token, err := issuer.Mint(subject, []string{"admin"}, time.Hour)
-	if err != nil {
+	if resp.StatusCode != code {
+		t.Fatalf("%s %s = %d %s, want %d", resp.Request.Method, resp.Request.URL.Path, resp.StatusCode, body, code)
+	}
+}
+
+// TestRouterLifecycle walks one widget through the HTTP API: writes need a
+// token with widgets:write and a valid body, and a deleted widget is gone.
+func TestRouterLifecycle(t *testing.T) {
+	t.Parallel()
+	srv, _ := newRouterServer(t)
+	const path = "/v1/widgets"
+
+	resp, body := send(t, srv, http.MethodPost, path, "", `{"name":"first"}`, nil)
+	expect(t, resp, body, http.StatusUnauthorized)
+	resp, body = send(t, srv, http.MethodPost, path, reader, `{"name":"first"}`, nil)
+	expect(t, resp, body, http.StatusForbidden)
+	resp, body = send(t, srv, http.MethodPost, path, writer, `{}`, nil)
+	expect(t, resp, body, http.StatusBadRequest)
+	resp, body = send(t, srv, http.MethodPost, path, writer, `{"name":"`+strings.Repeat("a", 201)+`"}`, nil)
+	expect(t, resp, body, http.StatusBadRequest)
+
+	resp, body = send(t, srv, http.MethodPost, path, writer, `{"name":"first"}`, nil)
+	expect(t, resp, body, http.StatusCreated)
+	location := resp.Header.Get("Location")
+	if !strings.HasPrefix(location, path+"/") {
+		t.Fatalf("Location = %q", location)
+	}
+	resp, body = send(t, srv, http.MethodGet, location, "", "", nil)
+	expect(t, resp, body, http.StatusOK)
+	if !strings.Contains(body, `"name":"first"`) {
+		t.Errorf("get = %s", body)
+	}
+
+	resp, body = send(t, srv, http.MethodPut, location, reader, `{"name":"updated"}`, nil)
+	expect(t, resp, body, http.StatusForbidden)
+	resp, body = send(t, srv, http.MethodPut, location, writer, `{"name":"updated"}`, nil)
+	expect(t, resp, body, http.StatusOK)
+	if !strings.Contains(body, `"name":"updated"`) {
+		t.Errorf("update = %s", body)
+	}
+
+	resp, body = send(t, srv, http.MethodGet, path+"?limit=10&offset=0", "", "", nil)
+	expect(t, resp, body, http.StatusOK)
+	var page struct {
+		Items      []json.RawMessage `json:"items"`
+		Pagination struct {
+			Total int64 `json:"total"`
+		} `json:"pagination"`
+	}
+	if err := json.Unmarshal([]byte(body), &page); err != nil {
 		t.Fatal(err)
 	}
-	return token
+	if len(page.Items) != 1 || page.Pagination.Total != 1 {
+		t.Errorf("list = %s, want one item", body)
+	}
+
+	resp, body = send(t, srv, http.MethodDelete, location, reader, "", nil)
+	expect(t, resp, body, http.StatusForbidden)
+	resp, body = send(t, srv, http.MethodDelete, location, writer, "", nil)
+	expect(t, resp, body, http.StatusNoContent)
+	resp, body = send(t, srv, http.MethodGet, location, "", "", nil)
+	expect(t, resp, body, http.StatusNotFound)
+}
+
+// A retried create with the same Idempotency-Key replays the first response
+// instead of creating a second widget.
+func TestRouterReplaysIdempotentCreate(t *testing.T) {
+	t.Parallel()
+	srv, pool := newRouterServer(t)
+	key := map[string]string{"Idempotency-Key": "retry"}
+
+	first, firstBody := send(t, srv, http.MethodPost, "/v1/widgets", writer, `{"name":"retry"}`, key)
+	expect(t, first, firstBody, http.StatusCreated)
+	again, againBody := send(t, srv, http.MethodPost, "/v1/widgets", writer, `{"name":"retry"}`, key)
+	expect(t, again, againBody, http.StatusCreated)
+	if againBody != firstBody || again.Header.Get("Idempotency-Replayed") != "true" || again.Header.Get("Location") != first.Header.Get("Location") {
+		t.Errorf("replay = %s %v, want the first response", againBody, again.Header)
+	}
+	resp, body := send(t, srv, http.MethodPost, "/v1/widgets", writer, `{"name":"different"}`, key)
+	expect(t, resp, body, http.StatusConflict)
+
+	var n int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM "widgets"`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Errorf("%d widgets created, want 1", n)
+	}
 }
 
 // Idempotency keys are scoped to the token's subject. A token without one must
@@ -90,10 +187,9 @@ func mint(t *testing.T, issuer *auth.DevIssuer, subject string) string {
 // served another's stored create.
 func TestIdempotencyKeyRequiresASubject(t *testing.T) {
 	t.Parallel()
-	srv, issuer, pool := newRouterServer(t)
-	token := mint(t, issuer, "")
+	srv, pool := newRouterServer(t)
 
-	resp, body := send(t, srv, http.MethodPost, "/v1/widgets", token, `{"name":"x"}`, map[string]string{"Idempotency-Key": "1"})
+	resp, body := send(t, srv, http.MethodPost, "/v1/widgets", ":"+widget.PermissionWrite, `{"name":"x"}`, map[string]string{"Idempotency-Key": "1"})
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "subject (sub) claim") {
 		t.Fatalf("subject-less idempotent create = %d %s, want 400 asking for a subject (sub) claim", resp.StatusCode, body)
 	}
@@ -110,8 +206,8 @@ func TestIdempotencyKeyRequiresASubject(t *testing.T) {
 // mean a truncated or concatenated payload, not a valid request.
 func TestRejectsTrailingDataAfterTheJSONBody(t *testing.T) {
 	t.Parallel()
-	srv, issuer, _ := newRouterServer(t)
-	token := mint(t, issuer, "u")
+	srv, _ := newRouterServer(t)
+	token := writer
 
 	resp, body := send(t, srv, http.MethodPost, "/v1/widgets", token, `{"name":"a"}`, nil)
 	if resp.StatusCode != http.StatusCreated {
@@ -140,8 +236,8 @@ func TestRejectsTrailingDataAfterTheJSONBody(t *testing.T) {
 // Every skipped row is still read, so the offset is capped by the contract.
 func TestListRejectsAnOffsetBeyondTheMaximum(t *testing.T) {
 	t.Parallel()
-	srv, issuer, _ := newRouterServer(t)
-	token := mint(t, issuer, "u")
+	srv, _ := newRouterServer(t)
+	token := writer
 
 	if resp, body := send(t, srv, http.MethodGet, "/v1/widgets?offset=10000", token, "", nil); resp.StatusCode != http.StatusOK {
 		t.Errorf("offset=10000 = %d %s, want 200", resp.StatusCode, body)

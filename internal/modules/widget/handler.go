@@ -130,14 +130,14 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	}
 }
 
-func toResponse(w db.Widget) api.Widget {
+func toResponse(v db.Widget) api.Widget {
 	return api.Widget{
-		Id:          w.ID,
-		Name:        w.Name,
-		Description: w.Description,
-		Status:      api.WidgetStatus(w.Status),
-		CreatedAt:   w.CreatedAt,
-		UpdatedAt:   w.UpdatedAt,
+		Id:          v.ID,
+		Name:        v.Name,
+		Description: v.Description,
+		Status:      api.WidgetStatus(v.Status),
+		CreatedAt:   v.CreatedAt,
+		UpdatedAt:   v.UpdatedAt,
 	}
 }
 

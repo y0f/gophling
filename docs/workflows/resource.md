@@ -5,7 +5,9 @@ go run ./cmd/forge add resource Note
 ```
 
 The generator adds `internal/modules/note`, a migration, SQL registration,
-OpenAPI operations, tests, and composition wiring, then runs
+OpenAPI operations, service unit tests, an HTTP integration test
+(`router_integration_test.go`: 401, 403, 400, CRUD, 404), and composition
+wiring, then runs
 `go run ./cmd/dev generate`. List, create, get, update, and delete follow the
 widget's contract and pagination conventions. Add `-dry-run` to inspect the
 planned files before writing them, or `-no-generate` to add several resources

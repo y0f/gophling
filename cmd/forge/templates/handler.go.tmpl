@@ -136,12 +136,12 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	}
 }
 
-func toResponse(w db.{{.Pascal}}) api.{{.Pascal}} {
+func toResponse(v db.{{.Pascal}}) api.{{.Pascal}} {
 	return api.{{.Pascal}}{
-		Id:        w.ID,
-		Name:      w.Name,
-		CreatedAt: w.CreatedAt,
-		UpdatedAt: w.UpdatedAt,
+		Id:        v.ID,
+		Name:      v.Name,
+		CreatedAt: v.CreatedAt,
+		UpdatedAt: v.UpdatedAt,
 	}
 }
 

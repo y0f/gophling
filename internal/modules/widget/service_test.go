@@ -90,12 +90,28 @@ func TestDeleteRequiresPermission(t *testing.T) {
 	}
 }
 
-func TestServiceRejectsInvalidNames(t *testing.T) {
+func TestServiceRejectsInvalidInput(t *testing.T) {
 	svc := NewService(&fakeRepo{})
 	actor := auth.Principal{Scopes: []string{PermissionWrite}}
-	for _, name := range []string{"", "   ", strings.Repeat("a", 201)} {
-		if _, err := svc.Create(context.Background(), actor, Input{Name: name}); !errors.Is(err, ErrInvalidInput) {
-			t.Errorf("name length %d: %v", len(name), err)
+	cases := map[string]Input{
+		"empty name":       {Name: "", Status: "active"},
+		"blank name":       {Name: "   ", Status: "active"},
+		"long name":        {Name: strings.Repeat("a", 201), Status: "active"},
+		"long description": {Name: "x", Description: strings.Repeat("a", 2001), Status: "active"},
+		"missing status":   {Name: "x"},
+		"unknown status":   {Name: "x", Status: "deleted"},
+	}
+	for name, in := range cases {
+		if _, err := svc.Create(context.Background(), actor, in); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, in := range []Input{
+		{Name: strings.Repeat("a", 200), Description: strings.Repeat("a", 2000), Status: "active"},
+		{Name: "x", Status: "archived"},
+	} {
+		if _, err := svc.Create(context.Background(), actor, in); err != nil {
+			t.Errorf("valid input rejected: %v", err)
 		}
 	}
 }
