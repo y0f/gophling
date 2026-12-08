@@ -358,6 +358,12 @@ func TestNeedsSQLC(t *testing.T) {
 	if need, err := needsSQLC(); err != nil || need {
 		t.Fatalf("migrations and generated files are not queries: %v, %v", need, err)
 	}
+	for _, ignored := range []string{".claude/worktrees/x/q.sql", "_old/q.sql", "internal/modules/a/testdata/seed.sql"} {
+		writeFixture(t, ignored, "-- not built")
+	}
+	if need, err := needsSQLC(); err != nil || need {
+		t.Fatalf("folders go build ignores are not queries: %v, %v", need, err)
+	}
 	// Any depth and any name counts, as sqlc.yaml may list it.
 	writeFixture(t, "internal/modules/billing/invoice/Queries.SQL", "-- name: X :one")
 	if need, err := needsSQLC(); err != nil || !need {
