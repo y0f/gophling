@@ -136,11 +136,26 @@ func normIdent(s string) string {
 	return strings.Join(parts, ".")
 }
 
-// releasedMigrations already ran on deployed databases and cannot change.
+// releasedMigrations already ran on deployed databases and cannot change. They
+// are keyed by full file name, so a later migration with the same suffix is
+// still checked.
 var releasedMigrations = map[string]bool{
-	"widgets.sql":     true,
-	"outbox.sql":      true,
-	"idempotency.sql": true,
+	"00001_widgets.sql":     true,
+	"00002_outbox.sql":      true,
+	"00003_idempotency.sql": true,
+}
+
+func TestReleasedMigrationsMatchFullNames(t *testing.T) {
+	for name := range releasedMigrations {
+		if _, err := fs.Stat(migrations.FS, name); err != nil {
+			t.Errorf("released migration %s does not exist: %v", name, err)
+		}
+	}
+	for _, name := range []string{"00007_outbox.sql", "00008_widgets.sql", "outbox.sql"} {
+		if releasedMigrations[name] {
+			t.Errorf("%s is exempt from the concurrent index check", name)
+		}
+	}
 }
 
 // A plain CREATE INDEX blocks writes for the whole build and a plain DROP INDEX
@@ -152,7 +167,7 @@ func TestMigrationsBuildIndexesOnExistingTablesConcurrently(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range names {
-		if _, rest, _ := strings.Cut(name, "_"); releasedMigrations[rest] {
+		if releasedMigrations[name] {
 			continue
 		}
 		src, err := fs.ReadFile(migrations.FS, name)

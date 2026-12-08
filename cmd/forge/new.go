@@ -110,6 +110,12 @@ func newProject(ctx context.Context, dir, module, ref, source string) (err error
 	if err := git(ctx, project, "init", "--quiet"); err != nil {
 		return err
 	}
+	// The workflows run on main whatever the user's default branch is.
+	// symbolic-ref works before the first commit and on Git older than 2.28,
+	// which lacks init --initial-branch.
+	if err := git(ctx, project, "symbolic-ref", "HEAD", "refs/heads/main"); err != nil {
+		return err
+	}
 	if err := git(ctx, project, "add", "--all"); err != nil {
 		return err
 	}

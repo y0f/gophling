@@ -20,6 +20,9 @@ go run ./cmd/dev run                      # run the API from source with .env
 go run ./cmd/dev fmt [paths]              # gofumpt and goimports
 ```
 
+Each package's integration tests start their own Postgres container; on Docker
+Desktop with many modules, add `-p=2` or set `FORGE_TEST_DATABASE_URL`.
+
 `check` reformats changed Go files; keep those edits. It stops at generation or
 compile errors; otherwise it reports every lint and test failure. Run it before
 handing off, and integration tests for SQL, migrations, transactions, and HTTP
