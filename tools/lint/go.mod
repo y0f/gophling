@@ -2,7 +2,7 @@ module github.com/y0f/gophling/tools/lint
 
 go 1.26.11
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 tool github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 
